@@ -22,6 +22,7 @@ public class AccountMail {
     @Autowired
     public AccountMail(ObjectProvider<JavaMailSender> senders, Settings settings, MessageSource messages,
                        @Value("${spring.mail.host:}") String host,
+                       @Value("${APP_DEV_MAILPIT:false}") boolean devMailpit,
                        @Value("${spring.mail.username:}") String username,
                        @Value("${spring.mail.password:}") String password,
                        @Value("${spring.mail.properties[mail.smtp.auth]}") boolean auth,
@@ -31,7 +32,7 @@ public class AccountMail {
         this.messages = messages;
         this.enabled = !host.isBlank() && !settings.from().isBlank() && sender != null;
         boolean localDevelopment = PasswordRecoveryConfig.isLoopback(settings.baseUrl().getHost())
-                && PasswordRecoveryConfig.isLoopback(host);
+                && (PasswordRecoveryConfig.isLoopback(host) || (devMailpit && host.equals("mailpit")));
         if (enabled && !localDevelopment
                 && (!auth || !tlsRequired || username.isBlank() || password.isBlank())) {
             throw new IllegalArgumentException("Account email SMTP requires authentication and STARTTLS");

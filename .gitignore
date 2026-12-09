@@ -5,3 +5,6 @@
 /backend/.tools/
 /backend/.local/
 .env
+
+.env.*
+!.env.example

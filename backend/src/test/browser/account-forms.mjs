@@ -152,15 +152,29 @@ async function submit(path, selector, fields, expected, { privateForm = false, c
 
 async function mailLink(kind) {
   let link;
-  await wait(async () => {
-    try {
-      link = await readFile(join(directory, kind), 'utf8');
-      return true;
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-      return false;
-    }
-  }, `local ${kind} email`);
+  if (process.env.TEST_MAILPIT_ORIGIN) {
+    const inbox = process.env.TEST_MAILPIT_ORIGIN;
+    const subject = kind === 'confirm'
+      ? 'Confirm your Cloud Storage email change' : 'Redefina sua senha do Cloud Storage';
+    await wait(async () => {
+      const listing = await fetch(inbox + '/api/v1/messages').then(response => response.json());
+      const email = listing.messages.find(item => item.Subject === subject);
+      if (!email) return false;
+      const message = await fetch(inbox + '/api/v1/message/' + email.ID).then(response => response.json());
+      link = message.Text.split(/\r?\n/).find(line => line.startsWith(origin + '/'));
+      return Boolean(link);
+    }, `Mailpit ${kind} email`);
+  } else {
+    await wait(async () => {
+      try {
+        link = await readFile(join(directory, kind), 'utf8');
+        return true;
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+        return false;
+      }
+    }, `local ${kind} email`);
+  }
   const url = new URL(link);
   assert.equal(url.origin, origin);
   return url.pathname + url.search;
@@ -287,14 +301,13 @@ async function verifyWorkspaceNavigation(child) {
     }, 'workspace history navigation');
   }
 
-  const filtered = await evaluate(`(() => {
+  await wait(() => evaluate(`(() => {
     const search = document.querySelector('#search-input');
     const row = document.querySelector('#file-table-body tr');
     search.value = 'no-matching-filename';
     search.dispatchEvent(new Event('input', { bubbles: true }));
     return row.hidden;
-  })()`);
-  assert.equal(filtered, true);
+  })()`), 'workspace search module initialization');
   console.log('PASS: workspace back and forward navigation and localized client-side search');
 }
 
@@ -312,13 +325,16 @@ try {
   await cdp('Network.enable', { maxPostDataSize: 0 });
   await cdp('Network.setCacheDisabled', { cacheDisabled: true });
   await cdp('Runtime.enable');
-  if (phase === 'restart' || phase === 'upgrade-check') {
+  if (['restart', 'container-restart', 'upgrade-check'].includes(phase)) {
     const state = JSON.parse(await readFile(join(directory, 'restart-fixture'), 'utf8'));
     await navigate("/login", "#auth-form");
     assert.equal(await evaluate("fetch('/api/users/me').then(r => r.status)"), 401);
     await signIn(state.email, state.password);
     await verifyData(state);
-    if (phase === 'restart') {
+    if (phase === 'restart' || phase === 'container-restart') {
+      const rootFile = (await api('/api/files', 200)).data.find(row => row.name === 'browser-fixture.bin');
+      assert.ok(rootFile, 'second uploaded object persisted');
+      assert.equal(await digestUrl('/api/files/' + rootFile.id + '/download'), state.hashes[0]);
       await navigate('/profile', '#display-name');
       assert.equal(await evaluate("document.querySelector('#display-name').value"), 'Browser regression fixture');
       await navigate(state.consumedReset, '[role="alert"]', 400);
@@ -380,9 +396,17 @@ try {
     }
     await api(versions + '/1/restore', 201, 'POST', null, etag);
     hashes.push(checksum);
-    const storedHashes = await Promise.all((await readdir(join(directory, 'storage'), {withFileTypes: true}))
-      .filter(entry => entry.isFile()).map(async entry =>
-        createHash('sha256').update(await readFile(join(directory, 'storage', entry.name))).digest('hex')));
+    let storedHashes;
+    if (process.env.TEST_STORAGE_CONTAINER_ID) {
+      const check = spawnSync('docker', ['exec', process.env.TEST_STORAGE_CONTAINER_ID,
+        'sh', '-c', 'sha256sum /app/storage/*'], { encoding: 'utf8', timeout: 10000 });
+      assert.equal(check.status, 0, 'hashing disposable container storage');
+      storedHashes = check.stdout.trim().split('\n').map(line => line.split(' ')[0]);
+    } else {
+      storedHashes = await Promise.all((await readdir(join(directory, 'storage'), {withFileTypes: true}))
+        .filter(entry => entry.isFile()).map(async entry =>
+          createHash('sha256').update(await readFile(join(directory, 'storage', entry.name))).digest('hex')));
+    }
     assert.ok(hashes.every(hash => storedHashes.includes(hash)));
     if (phase === 'upgrade-seed') {
       await writeFile(join(directory, 'restart-fixture'), JSON.stringify({

@@ -276,6 +276,66 @@ Login and registration have dedicated view names and share the authentication la
 - The browser UI and API use the same origin, so the normal browser interface does not need CORS. For a separately hosted frontend, set `CORS_ALLOWED_ORIGINS` to comma-separated exact origins; wildcard credentialed CORS is not enabled.
 - File revision history is supported for uploaded files. Password recovery uses configured SMTP. Sharing, public links, previews, and quotas remain outside the current implementation.
 
+## Run the complete stack in Docker
+
+From the repository root, copy `.env.example` to `.env` if absent and set `POSTGRES_PASSWORD` before first boot. Docker with BuildKit and a recent Compose plugin supporting `up --wait` are required. The build packages Java 21 using Maven in one stage and runs the executable JAR in an Alpine Temurin Java 21 runtime. The host needs Java only for the optional Java client or host-run development.
+
+```bash
+docker compose config --quiet
+docker compose build app
+docker compose up -d --wait
+docker compose ps
+docker compose logs -f app
+docker compose logs postgres
+docker compose restart app
+docker compose stop
+docker compose down
+docker compose up -d --build --wait
+```
+
+The last command is the normal update after pulling source changes. `stop` leaves containers and volumes. `down` removes containers and the project network while preserving volumes. **Do not use `down -v` on a stack whose data you want to keep.** PostgreSQL initialization settings are applied when the volume is first created. Editing `POSTGRES_PASSWORD` later does not change the database role password.
+
+The root Compose stack listens on `127.0.0.1:${SERVER_PORT:-8080}`, with Java listening on port 8080 inside the container. Clients use the published host origin. PostgreSQL 16 uses the internal `postgres:5432` address and publishes no port. Compose waits for TCP `pg_isready`. The app health check requests the public root page using BusyBox `wget`. Initial application health follows Spring startup, Flyway, Hibernate validation, and startup storage initialization. The check is an HTTP startup/liveness probe and does not independently probe every runtime dependency or SMTP. Logs go to Compose and use the rotating Docker local log driver. Java is PID 1 and receives shutdown signals. Graceful shutdown has a 30-second phase budget and Compose allows 40 seconds before forced termination. Startup reconciliation handles leftovers from interrupted writes.
+
+The application runs as UID/GID `10001:10001` with all Linux capabilities dropped. `.dockerignore` admits the POM and main source/resources for the build. Compose explicitly passes runtime settings from [the environment example](../.env.example). The internal `DB_URL`, `DB_USER`, `DB_PASSWORD`, and `STORAGE_ROOT` are mapped by Compose, independently of host launcher settings. Use the existing upload size values together, set `APP_BASE_URL` to match the published origin, and keep the session cookie local HTTP defaults for loopback development. Docker administrators can inspect runtime environment values. Keep real `.env` files private.
+
+### Compose email modes
+
+Without the override, SMTP is disabled if host or sender is blank. An external provider uses explicit `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, `SMTP_USERNAME`, and `SMTP_PASSWORD`. With Gmail, use port 587 and retain `SMTP_AUTH=true` and `SMTP_STARTTLS=true`. STARTTLS and certificate identity verification remain required for external mail. Supply secrets only through the private runtime configuration.
+
+```bash
+docker compose -f compose.yaml -f compose.mailpit.yaml up -d --build --wait
+```
+
+The optional override explicitly replaces the external SMTP settings with `mailpit:1025`, clears credentials, and publishes the inbox at `127.0.0.1:${MAILPIT_PORT:-8025}`. The exception for plaintext SMTP requires the development flag, exact Mailpit service name, and a loopback browser origin. To switch back, bring down the override stack without `-v`, then start the base stack. External delivery remains a future verification task.
+
+### Volumes and existing installations
+
+The root stack uses Compose project-scoped volumes `postgres_data` at `/var/lib/postgresql/data` and `app_storage` at `/app/storage`. The storage root includes UUID-named current and historical objects and the `.tmp` staging directory on the same filesystem. For a host mount, set `HOST_STORAGE_PATH` to an existing absolute directory writable by UID/GID 10001. Keep this directory private and preserve filesystem support for atomic rename. The PostgreSQL-only `backend/compose.yaml` still supports the host launcher and its existing Compose volume naming.
+
+When moving an existing installation, treat the database metadata and the object directory as a pair. Stop the old application writers, retain the originals, and stage a copy of the PostgreSQL 16 database and the entire matching storage root. Restore the metadata into a separate Compose project and copy the object tree to a private host directory owned by UID/GID 10001. Set `HOST_STORAGE_PATH` before the first app start. Use matching existing database/schema settings, start against the copies, and verify account IDs, downloads, and historical checksums before switching. The database uses storage keys rather than absolute object paths. Pointing an app at the old DB and an empty storage root is not a migration. Do not run both backends concurrently against shared database and storage. Automated backup and restoration of both volumes is a later task.
+
+For a rehearsal, create a separate private environment file with a distinct loopback port, its matching `APP_BASE_URL`, and `HOST_STORAGE_PATH` pointing to the staged object copy. Use a fresh Compose project name and run the database service alone while restoring. With the legacy Compose database still running and the old application stopped, a logical transfer can use the following commands. Run from the repository root and set `migration_env` and `staged_db_dump` to files in a private directory first. Supply the actual legacy environment file and project name if they differ.
+
+```bash
+umask 077
+docker compose --env-file .env -f backend/compose.yaml exec -T postgres \
+  sh -c 'pg_dump -Fc -U "$POSTGRES_USER" "$POSTGRES_DB"' > "$staged_db_dump"
+docker compose --env-file "$migration_env" -p cloud-migration-check up -d --wait postgres
+docker compose --env-file "$migration_env" -p cloud-migration-check exec -T postgres \
+  sh -c 'pg_restore --exit-on-error --no-owner --no-privileges -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  < "$staged_db_dump"
+docker compose --env-file "$migration_env" -p cloud-migration-check up -d --build --wait
+```
+
+### Container smoke test
+
+```bash
+python3 backend/src/test/browser/run-container-forms.py
+```
+
+The test additionally needs Python, Node.js, Chrome and a host JDK for the Java client. It uses a unique Compose project with generated credentials and disposable volumes. Future LAN/proxy access requires a deliberate host binding and trusted external URL. Cloudflare, TLS termination, backup automation, and physical cross-computer tests are outside this setup. The image is verified on amd64; validate the selected image manifests and host storage permissions before using a different architecture.
+
 ## Run locally
 
 Requirements: JDK 21, Maven 3.6.3+, Docker Compose, and a persistent filesystem with room for uploaded files.
@@ -327,7 +387,7 @@ User browser --HTTPS--> Cloudflare --encrypted tunnel--> cloudflared
                                                    --> Spring Boot UI and API
 ```
 
-The current `backend/compose.yaml` starts PostgreSQL only; the backend still runs on the host through Maven/`DocsServer`. Start the backend and confirm `http://localhost:8080/` works before configuring a tunnel. The following commands run on the same server as the backend.
+The legacy `backend/compose.yaml` starts PostgreSQL only for host-run development. The root Compose file runs the whole stack on loopback. Start the backend and confirm `http://localhost:8080/` works before configuring a tunnel. The following commands run on the same server as the backend.
 
 #### Temporary development URL
 

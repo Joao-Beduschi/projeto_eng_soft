@@ -95,6 +95,10 @@ Browser registration now checks password confirmation, links to recovery, and pr
 
 Browser MVC pages now resolve distinct authentication, workspace, account, and error views. Thymeleaf fragments share page metadata, language controls, and feedback. JavaScript enhances the existing workspace, while navigation and listings are rendered by MVC. Existing application routes, REST, and persistence contracts are preserved. [Presentation-layer report](docs/task-reports/TASK_05_ACADEMIC_09_WEB_PAGE_ORGANIZATION_REPORT.md).
 
+## 0.14 Task 15 — Docker backend
+
+The root Compose stack runs the backend as UID 10001 with PostgreSQL 16 on the internal project network and separate persistent metadata and object volumes. The optional Mailpit override is explicit. The existing host launcher and PostgreSQL-only configuration remain available. This milestone is for loopback operation and preparation, with home-server deployment still pending. [Container architecture and verification](docs/task-reports/TASK_15_DOCKERIZATION_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |
