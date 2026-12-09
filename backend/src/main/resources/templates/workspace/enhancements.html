@@ -1,0 +1,57 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+  <dialog th:fragment="actions" id="action-dialog" class="action-dialog">
+    <form id="action-form" class="dialog-form">
+      <button id="dialog-close" class="icon-button dialog-close" type="button" th:aria-label="#{button.close}">×</button>
+      <p class="eyebrow" id="dialog-eyebrow" th:text="#{workspace.section}"></p>
+      <h2 id="dialog-title" th:text="#{folders.create}"></h2>
+      <div id="dialog-fields" class="dialog-fields"></div>
+      <div class="dialog-actions">
+        <button id="dialog-cancel" class="button button-secondary" type="button" th:text="#{button.cancel}"></button>
+        <button id="dialog-submit" class="button button-primary" type="submit" th:text="#{button.save}"></button>
+      </div>
+    </form>
+  </dialog>
+  <template th:fragment="messages" id="localized-messages">
+    <span data-key="button.save" th:text="#{button.save}"></span>
+    <span data-key="button.save_name" th:text="#{button.save_name}"></span>
+    <span data-key="error.refresh" th:text="#{error.refresh}"></span>
+    <span data-key="error.request_failed" th:text="#{error.request_failed}"></span>
+    <span data-key="error.secure_session" th:text="#{error.secure_session}"></span>
+    <span data-key="error.upload_file" th:text="#{error.upload_file}"></span>
+    <span data-key="files.delete.confirm" th:text="#{files.delete.confirm}"></span>
+    <span data-key="files.destination" th:text="#{files.destination}"></span>
+    <span data-key="files.dialog.name" th:text="#{files.dialog.name}"></span>
+    <span data-key="files.move" th:text="#{files.move}"></span>
+    <span data-key="files.rename" th:text="#{files.rename}"></span>
+    <span data-key="files.upload.too_large" th:text="#{files.upload.too_large}"></span>
+    <span data-key="folders.create" th:text="#{folders.create}"></span>
+    <span data-key="folders.create_inside" th:text="#{folders.create_inside}"></span>
+    <span data-key="folders.create_title" th:text="#{folders.create_title}"></span>
+    <span data-key="folders.delete.confirm" th:text="#{folders.delete.confirm}"></span>
+    <span data-key="folders.delete.nonempty" th:text="#{folders.delete.nonempty}"></span>
+    <span data-key="folders.dialog.example" th:text="#{folders.dialog.example}"></span>
+    <span data-key="folders.dialog.name" th:text="#{folders.dialog.name}"></span>
+    <span data-key="folders.move" th:text="#{folders.move}"></span>
+    <span data-key="folders.parent" th:text="#{folders.parent}"></span>
+    <span data-key="folders.rename" th:text="#{folders.rename}"></span>
+    <span data-key="success.file_deleted" th:text="#{success.file_deleted}"></span>
+    <span data-key="success.file_moved" th:text="#{success.file_moved}"></span>
+    <span data-key="success.file_renamed" th:text="#{success.file_renamed}"></span>
+    <span data-key="success.file_uploaded" th:text="#{success.file_uploaded}"></span>
+    <span data-key="success.folder_created" th:text="#{success.folder_created}"></span>
+    <span data-key="success.folder_deleted" th:text="#{success.folder_deleted}"></span>
+    <span data-key="success.folder_moved" th:text="#{success.folder_moved}"></span>
+    <span data-key="success.folder_renamed" th:text="#{success.folder_renamed}"></span>
+    <span data-key="validation.file.required" th:text="#{validation.file.required}"></span>
+    <span data-key="validation.folder.required" th:text="#{validation.folder.required}"></span>
+    <span data-key="validation.name.length" th:text="#{validation.name.length}"></span>
+    <span data-key="workspace.item.count" th:text="#{workspace.item.count}"></span>
+    <span data-key="workspace.items.count" th:text="#{workspace.items.count}"></span>
+    <span data-key="workspace.root_option" th:text="#{workspace.root_option}"></span>
+    <span data-key="workspace.search.empty" th:text="#{workspace.search.empty}"></span>
+    <span data-key="workspace.search.retry" th:text="#{workspace.search.retry}"></span>
+  </template>
+</body>
+</html>

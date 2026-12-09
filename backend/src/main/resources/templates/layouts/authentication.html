@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" th:fragment="page" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/shared :: head(#{app.title}, false, true)}"></head>
+<body>
+  <div th:replace="~{fragments/shared :: toasts}"></div>
+  <main id="auth-view" class="auth-shell">
+    <section class="auth-story">
+      <a class="brand brand-light" th:href="@{/}" th:aria-label="#{app.home}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none">
+            <path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+            <path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span>Cloudspace</span>
+      </a>
+      <div class="story-copy">
+        <p class="eyebrow" th:text="#{auth.story.eyebrow}"></p>
+        <h1 th:text="#{auth.story.title}"></h1>
+        <p th:text="#{auth.story.description}"></p>
+      </div>
+      <div class="story-orbit orbit-one"></div>
+      <div class="story-orbit orbit-two"></div>
+      <div class="story-card" aria-hidden="true">
+        <div class="story-card-icon">
+          <svg viewBox="0 0 24 24" fill="none"><path d="M5 3.8h9l5 5v11.4H5V3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 4v5h5M8.5 13h7M8.5 16.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+        </div>
+        <div><strong th:text="#{auth.story.card_title}"></strong><span th:text="#{auth.story.card_description}"></span></div>
+        <span class="story-card-check">✓</span>
+      </div>
+      <div class="story-dots" aria-hidden="true"></div>
+    </section>
+
+    <section class="auth-panel">
+      <div class="auth-panel-inner">
+        <div class="auth-mobile-brand">
+          <a class="brand" th:href="@{/}">
+            <span class="brand-mark" aria-hidden="true">
+              <svg viewBox="0 0 40 40" fill="none"><path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </span>
+            <span>Cloudspace</span>
+          </a>
+        </div>
+        <nav class="language-switch" th:fragment="languageSwitch" th:aria-label="#{language.label}">
+          <a href="?lang=pt-BR" lang="pt-BR" hreflang="pt-BR"
+             th:aria-current="${#locale.toLanguageTag() == 'pt-BR' ? 'true' : null}">Português (Brasil)</a>
+          <a href="?lang=en" lang="en" hreflang="en"
+             th:aria-current="${#locale.toLanguageTag() == 'en' ? 'true' : null}">English</a>
+        </nav>
+        <div class="auth-heading">
+          <span class="eyebrow" id="auth-eyebrow" th:text="${registering} ? #{auth.register.eyebrow} : #{auth.login.eyebrow}"></span>
+          <h2 id="auth-title" th:text="${registering} ? #{auth.register.title} : #{auth.login.title}"></h2>
+          <p id="auth-description" th:text="${registering} ? #{auth.register.description} : #{auth.login.description}"></p>
+        </div>
+        <nav class="auth-tabs" th:aria-label="#{auth.access}">
+          <a class="auth-tab" th:href="@{/login}" th:classappend="${!registering ? 'is-active' : ''}" th:text="#{auth.login.submit}"></a>
+          <a class="auth-tab" th:href="@{/register}" th:classappend="${registering ? 'is-active' : ''}" th:text="#{auth.register.submit}"></a>
+        </nav>
+        <form id="auth-form" class="auth-form" method="post" th:action="${registering} ? @{/register} : @{/login}">
+          <th:block th:replace="~{fragments/shared :: formErrors}"></th:block>
+          <label class="field-label" for="auth-email" th:text="#{auth.email}"></label>
+          <input id="auth-email" name="email" type="email" autocomplete="email" th:value="${email}" maxlength="320"
+                 th:data-validation-required="#{validation.email.required}"
+                 th:data-validation-type="#{validation.email.invalid}"
+                 th:data-validation-length="#{validation.email.length}" th:placeholder="#{auth.email.placeholder}" required>
+          <label class="field-label" for="auth-password" th:text="#{auth.password}"></label>
+          <input id="auth-password" name="password" type="password" th:autocomplete="${registering ? 'new-password' : 'current-password'}" th:attr="minlength=${registering ? 12 : null}" maxlength="128"
+                 th:data-validation-required="#{validation.password.required}"
+                 th:data-validation-length="${registering} ? #{validation.password.register_length} : #{validation.password.login_length}"
+                 th:attrappend="aria-describedby=${registering ? 'password-hint' : null}"
+                 th:placeholder="#{auth.password.placeholder}" required>
+          <label class="field-label" for="auth-confirmation" th:if="${registering}" th:text="#{auth.register.confirm_password}"></label>
+          <input id="auth-confirmation" name="confirmation" type="password" autocomplete="new-password" maxlength="128"
+                 th:if="${registering}" th:data-validation-required="#{auth.register.password_mismatch}" required>
+          <p id="password-hint" class="field-hint" th:if="${registering}" th:text="#{auth.register.password_hint}"></p>
+          <button id="auth-submit" class="button button-primary button-wide" type="submit" th:text="${registering} ? #{auth.register.submit} : #{auth.login.submit}"></button>
+          <a class="recovery-link" th:href="@{/forgot-password}" th:text="#{auth.forgot.link}"></a>
+          <p class="auth-privacy" th:text="#{auth.privacy}"></p>
+        </form>
+      </div>
+      <footer class="auth-footer" th:text="#{auth.footer}"></footer>
+    </section>
+  </main>
+
+</body>
+</html>

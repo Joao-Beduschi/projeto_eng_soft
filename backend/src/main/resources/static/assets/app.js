@@ -1,6 +1,7 @@
+import { ApiError, workspaceApi } from "./workspace-api.js";
+
 const $ = (selector) => document.querySelector(selector);
 const appView = $("#app-view");
-const apiBase = appView.dataset.apiBase;
 const loginUrl = appView.dataset.loginUrl;
 const locale = document.documentElement.lang;
 const numbers = new Intl.NumberFormat(locale);
@@ -11,8 +12,9 @@ const messages = new Map(
 function message(key, ...values) {
   return messages.get(key).replace(/\{(\d+)\}/g, (_, index) => String(values[index]));
 }
+const api = workspaceApi(appView.dataset.apiBase, loginUrl, message);
+
 const state = {
-  csrfToken: null,
   currentFolderId: appView.dataset.folderId || null,
   dialogResolver: null,
 };
@@ -26,89 +28,12 @@ const dialogFields = $("#dialog-fields");
 const emptyTitle = $("#empty-state h3").textContent;
 const emptyMessage = $("#empty-state p").textContent;
 
-class ApiError extends Error {
-  constructor(message, status, code) {
-    super(message);
-    this.name = "ApiError";
-    this.status = status;
-    this.code = code;
-  }
-}
-
 function showToast(message, kind = "success") {
   const toast = document.createElement("div");
   toast.className = `toast ${kind === "error" ? "error" : ""}`;
   toast.textContent = message;
   toastRegion.append(toast);
   window.setTimeout(() => toast.remove(), 4300);
-}
-
-function authHeaders() {
-  return { Accept: "application/json" };
-}
-
-async function fetchCsrf() {
-  const response = await fetch(apiBase + "/auth/csrf", {
-    method: "GET",
-    credentials: "same-origin",
-    headers: authHeaders(),
-  });
-  const result = await response.json().catch(() => null);
-  if (!response.ok || !result?.token) {
-    throw new ApiError(result?.message || message("error.secure_session"), response.status);
-  }
-  state.csrfToken = result.token;
-}
-
-async function api(path, options = {}) {
-  const method = (options.method || "GET").toUpperCase();
-  const headers = new Headers(authHeaders());
-  let body = options.body;
-
-  if (body && !(body instanceof FormData) && typeof body !== "string") {
-    body = JSON.stringify(body);
-    headers.set("Content-Type", "application/json");
-  } else if (typeof body === "string") {
-    headers.set("Content-Type", "application/json");
-  }
-
-  if (!["GET", "HEAD", "OPTIONS"].includes(method)) {
-    if (!state.csrfToken) {
-      await fetchCsrf();
-    }
-    headers.set("X-CSRF-TOKEN", state.csrfToken);
-  }
-
-  const response = await fetch(apiBase + path, {
-    method,
-    credentials: "same-origin",
-    headers,
-    body,
-  });
-
-  let payload = null;
-  if (response.status !== 204) {
-    const text = await response.text();
-    if (text) {
-      try {
-        payload = JSON.parse(text);
-      } catch {
-        payload = text;
-      }
-    }
-  }
-
-  if (!response.ok) {
-    if (response.status === 401) {
-      window.location.assign(loginUrl);
-    }
-    throw new ApiError(
-      payload?.message || message("error.request_failed"),
-      response.status,
-      payload?.code,
-    );
-  }
-  return payload;
 }
 
 async function refreshCurrentFolder() {

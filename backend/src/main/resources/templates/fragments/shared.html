@@ -1,0 +1,26 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head th:fragment="head(pageTitle, workspaceScripts, formValidation)">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta th:if="${workspaceScripts or formValidation}" name="theme-color" content="#f6f8fc">
+  <title th:text="${pageTitle}"></title>
+  <link rel="stylesheet" th:href="@{/assets/styles.css}">
+  <script th:if="${workspaceScripts}" type="module" th:src="@{/assets/app.js}"></script>
+  <script th:if="${formValidation}" type="module" th:src="@{/assets/validation.js}"></script>
+</head>
+<body>
+<nav class="language-switch" th:fragment="languages(portugueseUrl, englishUrl)" th:aria-label="#{language.label}">
+  <a th:href="${portugueseUrl}" lang="pt-BR" hreflang="pt-BR"
+     th:aria-current="${#locale.toLanguageTag() == 'pt-BR' ? 'true' : null}">Português (Brasil)</a>
+  <a th:href="${englishUrl}" lang="en" hreflang="en"
+     th:aria-current="${#locale.toLanguageTag() == 'en' ? 'true' : null}">English</a>
+</nav>
+<div th:fragment="toasts" id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true">
+  <div class="toast" th:if="${notice}" th:text="#{${notice}}"></div>
+</div>
+<th:block th:fragment="formErrors">
+  <p class="field-hint field-hint-error" role="alert" th:each="error : ${formErrors}" th:text="${error}"></p>
+</th:block>
+</body>
+</html>

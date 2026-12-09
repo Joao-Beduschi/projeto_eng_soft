@@ -41,7 +41,7 @@ public class PasswordRecoveryController {
 
     @GetMapping("/forgot-password")
     public String forgot() {
-        return "forgot-password";
+        return "auth/forgot-password";
     }
 
     @PostMapping("/forgot-password")
@@ -54,7 +54,7 @@ public class PasswordRecoveryController {
             response.setStatus(400);
             model.addAttribute("formErrors", errors);
             model.addAttribute("email", form.email());
-            return "forgot-password";
+            return "auth/forgot-password";
         }
         recovery.request(form.email(), locale);
         redirect.addFlashAttribute("recoveryRequested", true);
@@ -93,6 +93,6 @@ public class PasswordRecoveryController {
         }
         model.addAttribute("resetToken", token);
         model.addAttribute("formErrors", errors);
-        return "reset-password";
+        return "auth/reset-password";
     }
 }

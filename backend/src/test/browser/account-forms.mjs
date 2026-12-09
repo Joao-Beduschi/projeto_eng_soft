@@ -122,6 +122,11 @@ async function navigate(path, selector, expected = 200) {
 
 async function submit(path, selector, fields, expected, { privateForm = false, csrf = 'valid' } = {}) {
   await visible(selector);
+  // Older migration-test builds have no confirmation control.
+  if (path === '/register' && fields.confirmation === undefined
+    && await evaluate("Boolean(document.querySelector('#auth-confirmation'))")) {
+    fields = { ...fields, confirmation: fields.password };
+  }
   const offset = requests.length;
   const hasCsrf = await evaluate(`(() => {
     const form = document.querySelector(${JSON.stringify(selector)});
@@ -221,6 +226,78 @@ async function digestUrl(path) {
   })()`);
 }
 
+async function verifyServerPages(child) {
+  for (const width of [1440, 1024, 768, 390]) {
+    await cdp('Emulation.setDeviceMetricsOverride', {
+      width, height: 900, deviceScaleFactor: 1, mobile: false,
+    });
+    for (const [path, selector] of [['/folders/' + child, '#breadcrumbs'], ['/profile', '#display-name']]) {
+      await navigate(path, selector);
+      assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth + 1'),
+        `No horizontal page overflow at ${width}px on ${path}`);
+    }
+  }
+  await cdp('Emulation.clearDeviceMetricsOverride');
+
+  await verifyWithoutScripts([
+    ['/folders/' + child, ['#breadcrumbs a', '#file-table-body a[href$="/download"]']],
+    ['/profile', ['#display-name', 'nav.language-switch a']],
+  ]);
+  console.log('PASS: script-disabled folder and profile rendering, and layouts at 1440/1024/768/390 px');
+}
+
+async function verifyWithoutScripts(pages) {
+  await cdp('Emulation.setScriptExecutionDisabled', { value: true });
+  try {
+    for (const [path, selectors] of pages) {
+      await navigate(path);
+      for (const selector of selectors) {
+        await wait(async () => {
+          try {
+            const { root } = await cdp('DOM.getDocument');
+            const { nodeId } = await cdp('DOM.querySelector', { nodeId: root.nodeId, selector });
+            return nodeId !== 0;
+          } catch {
+            return false;
+          }
+        }, `server-rendered ${selector} with scripts disabled`);
+      }
+    }
+  } finally {
+    await cdp('Emulation.setScriptExecutionDisabled', { value: false });
+  }
+}
+
+async function verifyWorkspaceNavigation(child) {
+  const folder = '/folders/' + child;
+  await navigate('/files', '#app-view');
+  await navigate(folder, '#file-table-body tr');
+  const history = await cdp('Page.getNavigationHistory');
+  for (const offset of [-1, 0]) {
+    const entry = history.entries[history.currentIndex + offset];
+    const path = offset === -1 ? '/files' : folder;
+    assert.equal(new URL(entry.url).pathname, path);
+    await cdp('Page.navigateToHistoryEntry', { entryId: entry.id });
+    await wait(async () => {
+      try {
+        return await evaluate(`location.pathname === ${JSON.stringify(path)} && Boolean(document.querySelector('#breadcrumbs'))`);
+      } catch {
+        return false;
+      }
+    }, 'workspace history navigation');
+  }
+
+  const filtered = await evaluate(`(() => {
+    const search = document.querySelector('#search-input');
+    const row = document.querySelector('#file-table-body tr');
+    search.value = 'no-matching-filename';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    return row.hidden;
+  })()`);
+  assert.equal(filtered, true);
+  console.log('PASS: workspace back and forward navigation and localized client-side search');
+}
+
 async function verifyData(state) {
   assert.equal((await account()).id, state.id);
   const { data } = await api('/api/folders/' + state.child + '/contents', 200);
@@ -256,7 +333,28 @@ try {
     const changed = randomBytes(24).toString('hex');
     const recovered = randomBytes(24).toString('hex');
 
-    await navigate('/register?lang=en', '#auth-form');
+    if (phase !== 'upgrade-seed') {
+      await navigate('/files', null, 302);
+      await visible('#auth-form');
+      await verifyWithoutScripts([
+        ['/login', ['#auth-form', 'nav.language-switch']],
+        ['/register', ['#auth-confirmation', 'a.recovery-link']],
+        ['/forgot-password', ['#recovery-email', 'nav.language-switch']],
+      ]);
+      console.log('PASS: script-disabled login, registration and recovery views');
+      for (const csrf of ['missing', 'invalid']) {
+        await navigate('/register?lang=pt-BR', '#auth-confirmation');
+        await submit('/register', '#auth-form', { email, password: original }, 403, {csrf});
+        await visible('main.recovery-panel h1');
+        assert.equal(await evaluate("document.contentType"), 'text/html');
+      }
+      await navigate('/register?lang=pt-BR', '#auth-confirmation');
+      await submit('/register', '#auth-form', { email, password: original, confirmation: changed }, 400);
+      await visible('[role="alert"]');
+      assert.ok(await evaluate("document.body.innerText.includes('As senhas não coincidem.')"));
+      assert.equal(await evaluate("document.querySelector('#auth-password').value"), '');
+    }
+    await navigate('/register?lang=pt-BR', '#auth-form');
     await submit('/register', '#auth-form', { email, password: original }, 302);
     await visible('#user-email');
     const id = (await account()).id;
@@ -295,7 +393,7 @@ try {
 
 
 
-      await navigate('/profile', '#display-name');
+      await navigate('/profile?lang=en', '#display-name');
       const privateForm = { privateForm: true };
       await submit('/profile', 'form[action="/profile"]', { displayName: 'Browser regression fixture' }, 302, privateForm);
       await visible('#display-name');
@@ -332,7 +430,16 @@ try {
 
       const oldRecoverySession = await independentSession(newEmail, changed);
       await submit('/logout', 'form[action="/logout"]', {}, 302);
-      await navigate('/forgot-password?lang=pt-BR', '#recovery-email');
+      await navigate('/register?lang=pt-BR', '#auth-confirmation');
+      await submit('/register', '#auth-form', {
+        email: newEmail.toUpperCase(), password: changed,
+      }, 409);
+      await visible('[role="alert"]');
+      assert.ok(await evaluate("document.body.innerText.includes('Se você já tem uma conta')"));
+      const recoveryLink = await evaluate("document.querySelector('.recovery-link').getAttribute('href')");
+      assert.equal(recoveryLink, '/forgot-password');
+      await navigate(recoveryLink, '#recovery-email');
+      console.log('PASS: localized native registration validation and duplicate recovery navigation');
       assert.equal(await evaluate('document.documentElement.lang'), 'pt-BR');
       await submit('/forgot-password', 'form[action="/forgot-password"]', { email: newEmail }, 302, privateForm);
       const reset = await mailLink('reset');
@@ -394,15 +501,33 @@ try {
         }
         console.log(`Local ${label}, n=5, max ${Math.max(...latency).toFixed(0)} ms`);
       }
+      await verifyServerPages(child);
+      await verifyWorkspaceNavigation(child);
+      await navigate('/task5-nonexistent', 'main h1', 404);
+      assert.ok(await evaluate("document.querySelector('main h1').textContent.trim().length > 0"));
+      assert.equal(await evaluate("document.contentType"), 'text/html');
+      await navigate('/files', '#app-view');
+      assert.ok(requests.some(row => row.path === '/assets/styles.css' && row.status === 200));
+      assert.ok(requests.some(row => row.path === '/assets/workspace-api.js' && row.status === 200));
+      console.log('PASS: browser HTML 404 and workspace assets');
       await api('/assets/task3-not-found.css', 404);
       await api('/api/files', 415, 'POST', {});
       for (const suffix of ['b', 'c']) {
         await submit('/logout', 'form[action="/logout"]', {}, 302);
-        await navigate('/register', '#auth-form');
-        await submit('/register', '#auth-form', {
-          email: `readiness-${suffix}@example.test`, password: randomBytes(24).toString('hex'),
-        }, 302);
-        await visible('#user-email');
+        const otherEmail = `readiness-${suffix}@example.test`;
+        const otherPassword = randomBytes(24).toString('hex');
+        if (suffix === 'c') {
+          const cliRegistration = spawnSync('java', ['-cp', join(directory, 'cli'), 'DocsClient', origin], {
+            input: ['2', otherEmail, otherPassword, '14', ''].join('\n'),
+            timeout: 20000,
+          });
+          assert.equal(cliRegistration.status, 0, 'Java registration client exited normally');
+          await signIn(otherEmail, otherPassword);
+        } else {
+          await navigate('/register', '#auth-form');
+          await submit('/register', '#auth-form', {email: otherEmail, password: otherPassword}, 302);
+          await visible('#user-email');
+        }
         assert.notEqual((await account()).id, id);
         await api('/api/files/' + file.id + '/download', 404);
         await api(versions + '/1/download', 404);

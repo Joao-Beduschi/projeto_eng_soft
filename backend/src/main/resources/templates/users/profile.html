@@ -1,12 +1,6 @@
 <!doctype html>
 <html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title th:text="#{profile.title}"></title>
-  <link rel="stylesheet" th:href="@{/assets/styles.css}">
-  <script type="module" th:src="@{/assets/validation.js}"></script>
-</head>
+<head th:replace="~{fragments/shared :: head(#{profile.title}, false, true)}"></head>
 <body>
   <main class="workspace-content profile-page">
     <header class="page-heading">
@@ -14,15 +8,10 @@
         <a class="recovery-link" th:href="@{/files}" th:text="#{files.title}"></a>
         <h1 th:text="#{profile.title}"></h1>
       </div>
-      <nav class="language-switch" th:aria-label="#{language.label}">
-        <a th:href="@{/profile(lang='pt-BR')}" lang="pt-BR" hreflang="pt-BR"
-           th:aria-current="${#locale.toLanguageTag() == 'pt-BR' ? 'true' : null}">Português (Brasil)</a>
-        <a th:href="@{/profile(lang='en')}" lang="en" hreflang="en"
-           th:aria-current="${#locale.toLanguageTag() == 'en' ? 'true' : null}">English</a>
-      </nav>
+      <nav th:replace="~{fragments/shared :: languages(@{/profile(lang='pt-BR')}, @{/profile(lang='en')})}"></nav>
     </header>
     <p th:if="${notice}" role="status" th:text="#{${notice}}"></p>
-    <p class="field-hint field-hint-error" role="alert" th:each="error : ${formErrors}" th:text="${error}"></p>
+    <th:block th:replace="~{fragments/shared :: formErrors}"></th:block>
 
     <section class="file-browser profile-section" aria-labelledby="profile-account">
       <h2 id="profile-account" th:text="#{profile.account}"></h2>

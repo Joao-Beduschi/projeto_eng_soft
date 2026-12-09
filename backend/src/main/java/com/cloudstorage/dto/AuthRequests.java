@@ -22,6 +22,14 @@ public final class AuthRequests {
             @Size(max = 320, message = "{validation.email.length}") String email,
             @NotBlank(message = "{validation.password.required}")
             @Size(min = PASSWORD_MIN, max = PASSWORD_MAX, message = "{validation.password.register_length}") String password) {
+        public RegisterRequest {
+            email = email == null ? null : email.strip();
+        }
+
+        @Override
+        public String toString() {
+            return "RegisterRequest[redacted]";
+        }
     }
 
     public record ForgotPasswordRequest(
@@ -48,5 +56,13 @@ public final class AuthRequests {
             @Size(max = 320, message = "{validation.email.length}") String email,
             @NotBlank(message = "{validation.password.required}")
             @Size(max = PASSWORD_MAX, message = "{validation.password.login_length}") String password) {
+        public LoginRequest {
+            email = email == null ? null : email.strip();
+        }
+
+        @Override
+        public String toString() {
+            return "LoginRequest[redacted]";
+        }
     }
 }

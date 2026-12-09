@@ -1,95 +1,9 @@
 <!doctype html>
 <html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f6f8fc">
-  <title th:text="#{app.title}"></title>
-  <link rel="stylesheet" th:href="@{/assets/styles.css}">
-  <script th:if="${currentUser != null}" type="module" th:src="@{/assets/app.js}"></script>
-  <script type="module" th:src="@{/assets/validation.js}"></script>
-</head>
+<head th:replace="~{fragments/shared :: head(#{app.title}, true, false)}"></head>
 <body>
-  <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="true">
-    <div class="toast" th:if="${notice}" th:text="#{${notice}}"></div>
-  </div>
-
-  <main id="auth-view" class="auth-shell" th:if="${currentUser == null}">
-    <section class="auth-story">
-      <a class="brand brand-light" th:href="@{/}" th:aria-label="#{app.home}">
-        <span class="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 40 40" fill="none">
-            <path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-            <path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-          </svg>
-        </span>
-        <span>Cloudspace</span>
-      </a>
-      <div class="story-copy">
-        <p class="eyebrow" th:text="#{auth.story.eyebrow}"></p>
-        <h1 th:text="#{auth.story.title}"></h1>
-        <p th:text="#{auth.story.description}"></p>
-      </div>
-      <div class="story-orbit orbit-one"></div>
-      <div class="story-orbit orbit-two"></div>
-      <div class="story-card" aria-hidden="true">
-        <div class="story-card-icon">
-          <svg viewBox="0 0 24 24" fill="none"><path d="M5 3.8h9l5 5v11.4H5V3.8Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M14 4v5h5M8.5 13h7M8.5 16.5h7" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-        </div>
-        <div><strong th:text="#{auth.story.card_title}"></strong><span th:text="#{auth.story.card_description}"></span></div>
-        <span class="story-card-check">✓</span>
-      </div>
-      <div class="story-dots" aria-hidden="true"></div>
-    </section>
-
-    <section class="auth-panel">
-      <div class="auth-panel-inner">
-        <div class="auth-mobile-brand">
-          <a class="brand" th:href="@{/}">
-            <span class="brand-mark" aria-hidden="true">
-              <svg viewBox="0 0 40 40" fill="none"><path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </span>
-            <span>Cloudspace</span>
-          </a>
-        </div>
-        <nav class="language-switch" th:fragment="languageSwitch" th:aria-label="#{language.label}">
-          <a href="?lang=pt-BR" lang="pt-BR" hreflang="pt-BR"
-             th:aria-current="${#locale.toLanguageTag() == 'pt-BR' ? 'true' : null}">Português (Brasil)</a>
-          <a href="?lang=en" lang="en" hreflang="en"
-             th:aria-current="${#locale.toLanguageTag() == 'en' ? 'true' : null}">English</a>
-        </nav>
-        <div class="auth-heading">
-          <span class="eyebrow" id="auth-eyebrow" th:text="${registering} ? #{auth.register.eyebrow} : #{auth.login.eyebrow}"></span>
-          <h2 id="auth-title" th:text="${registering} ? #{auth.register.title} : #{auth.login.title}"></h2>
-          <p id="auth-description" th:text="${registering} ? #{auth.register.description} : #{auth.login.description}"></p>
-        </div>
-        <nav class="auth-tabs" th:aria-label="#{auth.access}">
-          <a class="auth-tab" th:href="@{/login}" th:classappend="${!registering ? 'is-active' : ''}" th:text="#{auth.login.submit}"></a>
-          <a class="auth-tab" th:href="@{/register}" th:classappend="${registering ? 'is-active' : ''}" th:text="#{auth.register.submit}"></a>
-        </nav>
-        <form id="auth-form" class="auth-form" method="post" th:action="${registering} ? @{/register} : @{/login}">
-          <p class="field-hint field-hint-error" role="alert" th:each="error : ${formErrors}" th:text="${error}"></p>
-          <label class="field-label" for="auth-email" th:text="#{auth.email}"></label>
-          <input id="auth-email" name="email" type="email" autocomplete="email" th:value="${email}" maxlength="320"
-                 th:data-validation-required="#{validation.email.required}"
-                 th:data-validation-type="#{validation.email.invalid}"
-                 th:data-validation-length="#{validation.email.length}" th:placeholder="#{auth.email.placeholder}" required>
-          <label class="field-label" for="auth-password" th:text="#{auth.password}"></label>
-          <input id="auth-password" name="password" type="password" th:autocomplete="${registering ? 'new-password' : 'current-password'}" th:attr="minlength=${registering ? 12 : null}" maxlength="128"
-                 th:data-validation-required="#{validation.password.required}"
-                 th:data-validation-length="${registering} ? #{validation.password.register_length} : #{validation.password.login_length}"
-                 th:placeholder="#{auth.password.placeholder}" required>
-          <p id="password-hint" class="field-hint" th:if="${registering}" th:text="#{auth.register.password_hint}"></p>
-          <button id="auth-submit" class="button button-primary button-wide" type="submit" th:text="${registering} ? #{auth.register.submit} : #{auth.login.submit}"></button>
-          <a class="recovery-link" th:unless="${registering}" th:href="@{/forgot-password}" th:text="#{auth.forgot.link}"></a>
-          <p class="auth-privacy" th:text="#{auth.privacy}"></p>
-        </form>
-      </div>
-      <footer class="auth-footer" th:text="#{auth.footer}"></footer>
-    </section>
-  </main>
-
-  <div id="app-view" class="app-shell" th:if="${currentUser != null}"
+  <div th:replace="~{fragments/shared :: toasts}"></div>
+  <div id="app-view" class="app-shell"
        th:attr="data-folder-id=${currentFolder?.id},data-api-base=@{/api},data-login-url=@{/login}">
     <aside class="sidebar">
       <a class="brand sidebar-brand" th:href="@{/}" th:aria-label="#{app.home}">
@@ -141,7 +55,7 @@
         </nav>
         <div class="topbar-right">
           <a class="profile-nav" th:href="@{/profile}" th:text="#{profile.title}"></a>
-          <nav th:replace="~{::languageSwitch}"></nav>
+          <nav th:replace="~{fragments/shared :: languages('?lang=pt-BR', '?lang=en')}"></nav>
           <span class="secure-label"><span class="secure-dot"></span><span th:text="#{workspace.secure}"></span></span>
           <form method="post" th:action="@{/logout}">
             <button id="mobile-logout" class="icon-button mobile-logout" type="submit" th:aria-label="#{auth.logout}" th:title="#{auth.logout}">
@@ -320,57 +234,7 @@
     </main>
   </div>
 
-  <dialog th:if="${currentUser != null}" id="action-dialog" class="action-dialog">
-    <form id="action-form" class="dialog-form">
-      <button id="dialog-close" class="icon-button dialog-close" type="button" th:aria-label="#{button.close}">×</button>
-      <p class="eyebrow" id="dialog-eyebrow" th:text="#{workspace.section}"></p>
-      <h2 id="dialog-title" th:text="#{folders.create}"></h2>
-      <div id="dialog-fields" class="dialog-fields"></div>
-      <div class="dialog-actions">
-        <button id="dialog-cancel" class="button button-secondary" type="button" th:text="#{button.cancel}"></button>
-        <button id="dialog-submit" class="button button-primary" type="submit" th:text="#{button.save}"></button>
-      </div>
-    </form>
-  </dialog>
-  <template th:if="${currentUser != null}" id="localized-messages">
-    <span data-key="button.save" th:text="#{button.save}"></span>
-    <span data-key="button.save_name" th:text="#{button.save_name}"></span>
-    <span data-key="error.refresh" th:text="#{error.refresh}"></span>
-    <span data-key="error.request_failed" th:text="#{error.request_failed}"></span>
-    <span data-key="error.secure_session" th:text="#{error.secure_session}"></span>
-    <span data-key="error.upload_file" th:text="#{error.upload_file}"></span>
-    <span data-key="files.delete.confirm" th:text="#{files.delete.confirm}"></span>
-    <span data-key="files.destination" th:text="#{files.destination}"></span>
-    <span data-key="files.dialog.name" th:text="#{files.dialog.name}"></span>
-    <span data-key="files.move" th:text="#{files.move}"></span>
-    <span data-key="files.rename" th:text="#{files.rename}"></span>
-    <span data-key="files.upload.too_large" th:text="#{files.upload.too_large}"></span>
-    <span data-key="folders.create" th:text="#{folders.create}"></span>
-    <span data-key="folders.create_inside" th:text="#{folders.create_inside}"></span>
-    <span data-key="folders.create_title" th:text="#{folders.create_title}"></span>
-    <span data-key="folders.delete.confirm" th:text="#{folders.delete.confirm}"></span>
-    <span data-key="folders.delete.nonempty" th:text="#{folders.delete.nonempty}"></span>
-    <span data-key="folders.dialog.example" th:text="#{folders.dialog.example}"></span>
-    <span data-key="folders.dialog.name" th:text="#{folders.dialog.name}"></span>
-    <span data-key="folders.move" th:text="#{folders.move}"></span>
-    <span data-key="folders.parent" th:text="#{folders.parent}"></span>
-    <span data-key="folders.rename" th:text="#{folders.rename}"></span>
-    <span data-key="success.file_deleted" th:text="#{success.file_deleted}"></span>
-    <span data-key="success.file_moved" th:text="#{success.file_moved}"></span>
-    <span data-key="success.file_renamed" th:text="#{success.file_renamed}"></span>
-    <span data-key="success.file_uploaded" th:text="#{success.file_uploaded}"></span>
-    <span data-key="success.folder_created" th:text="#{success.folder_created}"></span>
-    <span data-key="success.folder_deleted" th:text="#{success.folder_deleted}"></span>
-    <span data-key="success.folder_moved" th:text="#{success.folder_moved}"></span>
-    <span data-key="success.folder_renamed" th:text="#{success.folder_renamed}"></span>
-    <span data-key="validation.file.required" th:text="#{validation.file.required}"></span>
-    <span data-key="validation.folder.required" th:text="#{validation.folder.required}"></span>
-    <span data-key="validation.name.length" th:text="#{validation.name.length}"></span>
-    <span data-key="workspace.item.count" th:text="#{workspace.item.count}"></span>
-    <span data-key="workspace.items.count" th:text="#{workspace.items.count}"></span>
-    <span data-key="workspace.root_option" th:text="#{workspace.root_option}"></span>
-    <span data-key="workspace.search.empty" th:text="#{workspace.search.empty}"></span>
-    <span data-key="workspace.search.retry" th:text="#{workspace.search.retry}"></span>
-  </template>
+  <dialog th:replace="~{workspace/enhancements :: actions}"></dialog>
+  <template th:replace="~{workspace/enhancements :: messages}"></template>
 </body>
 </html>

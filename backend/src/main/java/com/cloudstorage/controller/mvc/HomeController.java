@@ -20,6 +20,7 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.stereotype.Controller;
@@ -56,7 +57,7 @@ public class HomeController {
             return workspace(user, null, model);
         }
         model.addAttribute("registering", false);
-        return "index";
+        return "auth/login";
     }
 
     @GetMapping("/index.html")
@@ -69,13 +70,15 @@ public class HomeController {
         if (user != null) {
             return "redirect:/files";
         }
-        model.addAttribute("registering", request.getRequestURI().equals(request.getContextPath() + "/register"));
-        return "index";
+        boolean registering = request.getRequestURI().equals(request.getContextPath() + "/register");
+        model.addAttribute("registering", registering);
+        return registering ? "auth/register" : "auth/login";
     }
 
     @PostMapping({"/login", "/register"})
     public String authenticate(@RequestParam(defaultValue = "") String email,
                                @RequestParam(defaultValue = "") String password,
+                               @RequestParam(defaultValue = "") String confirmation,
                                HttpServletRequest request, HttpServletResponse response,
                                Model model, RedirectAttributes redirect) {
         boolean registering = request.getRequestURI().equals(request.getContextPath() + "/register");
@@ -87,6 +90,11 @@ public class HomeController {
             response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
             return authError(model, registering, email, errors);
         }
+        if (registering && !password.equals(confirmation)) {
+            response.setStatus(HttpServletResponse.SC_BAD_REQUEST);
+            String message = messages.getMessage("auth.register.password_mismatch", null, LocaleContextHolder.getLocale());
+            return authError(model, true, email, List.of(message));
+        }
         try {
             if (registering) {
                 accounts.register(email, password);
@@ -94,7 +102,10 @@ public class HomeController {
             sessions.login(email, password, request, response);
         } catch (ApiException exception) {
             response.setStatus(exception.status().value());
-            return authError(model, registering, email, List.of(exception.resolveMessage(messages)));
+            String message = registering && "email_already_registered".equals(exception.code())
+                    ? messages.getMessage("auth.register.unavailable", null, LocaleContextHolder.getLocale())
+                    : exception.resolveMessage(messages);
+            return authError(model, registering, email, List.of(message));
         }
         redirect.addFlashAttribute("notice", registering ? "success.account_created" : "success.signed_in");
         return "redirect:/files";
@@ -128,13 +139,13 @@ public class HomeController {
         model.addAttribute("folders", contents.folders());
         model.addAttribute("files", contents.files());
         model.addAttribute("itemCount", contents.folders().size() + contents.files().size());
-        return "index";
+        return "workspace/index";
     }
 
     private String authError(Model model, boolean registering, String email, List<String> errors) {
         model.addAttribute("registering", registering);
         model.addAttribute("email", email);
         model.addAttribute("formErrors", errors);
-        return "index";
+        return registering ? "auth/register" : "auth/login";
     }
 }

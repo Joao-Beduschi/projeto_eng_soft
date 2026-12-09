@@ -87,6 +87,14 @@ Audit finding F-01 is resolved in the working tree. The global advice returns lo
 
 Task 3 independently verified the three audit corrections. Maven passed 37 tests, and the expanded Chrome lifecycle verified credential changes, owner isolation, and persisted account and revision data across restart. The readiness assessment applies to single-instance academic development. External deployment checks and dedicated Academic Tasks 08 and 09 remain pending. [Current regression report](docs/task-reports/TASK_03_FULL_REGRESSION_VERIFICATION_REPORT.md).
 
+## 0.12 Academic Correction 08
+
+Browser registration now checks password confirmation, links to recovery, and provides localized duplicate-registration guidance. Protected browser navigation redirects to local login while the API keeps JSON HTTP 401. The existing case-insensitive PostgreSQL uniqueness policy, password hashing, API registration shape, and credential lifecycle remain in place. Academic Correction 09 remains pending. [Implementation and verification](docs/task-reports/TASK_04_ACADEMIC_08_REGISTRATION_AUTHENTICATION_REPORT.md).
+
+## 0.13 Academic Correction 09
+
+Browser MVC pages now resolve distinct authentication, workspace, account, and error views. Thymeleaf fragments share page metadata, language controls, and feedback. JavaScript enhances the existing workspace, while navigation and listings are rendered by MVC. Existing application routes, REST, and persistence contracts are preserved. [Presentation-layer report](docs/task-reports/TASK_05_ACADEMIC_09_WEB_PAGE_ORGANIZATION_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |
@@ -773,7 +781,7 @@ TEST STATUS: local P0 and P2 checks passed; public deployment/tunnel and
               backup/restore validation remain outstanding.
 HISTORICAL TCP NOTES: Sections 3–7 and Appendices A/B describe pre-integration
                       code and its old line protocol, not current root sources.
-NEXT ACADEMIC TASK: Task 08, registration and authentication review.
+NEXT ACADEMIC STEP: final academic compliance audit when requested.
 DEPLOYMENT FOLLOW-UP: Ubuntu host, HTTPS/tunnel/access, and backup/restore
                       validation are still pending.
 ```

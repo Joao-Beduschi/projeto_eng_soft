@@ -2,6 +2,8 @@ package com.cloudstorage.exception;
 
 import com.cloudstorage.dto.ApiError;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.time.Instant;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -39,7 +41,12 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(ApiException.class)
-    public ResponseEntity<ApiError> handleApi(ApiException exception, HttpServletRequest request) {
+    public ResponseEntity<ApiError> handleApi(ApiException exception, HttpServletRequest request,
+                                              HttpServletResponse servletResponse) throws IOException {
+        if ((exception.status() == HttpStatus.FORBIDDEN || exception.status() == HttpStatus.NOT_FOUND)
+                && BrowserErrorPages.send(request, servletResponse, exception.status().value())) {
+            return null;
+        }
         return response(exception.status(), exception.code(), exception.resolveMessage(messages), request);
     }
 
@@ -74,7 +81,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiError> handleAccessDenied(AccessDeniedException exception,
-                                                       HttpServletRequest request) {
+                                                       HttpServletRequest request,
+                                                       HttpServletResponse servletResponse) throws IOException {
+        if (BrowserErrorPages.send(request, servletResponse, HttpStatus.FORBIDDEN.value())) {
+            return null;
+        }
         return response(HttpStatus.FORBIDDEN, "forbidden", request);
     }
 
@@ -92,7 +103,11 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(NoResourceFoundException.class)
     public ResponseEntity<ApiError> handleMissingResource(NoResourceFoundException exception,
-                                                          HttpServletRequest request) {
+                                                          HttpServletRequest request,
+                                                          HttpServletResponse servletResponse) throws IOException {
+        if (BrowserErrorPages.send(request, servletResponse, HttpStatus.NOT_FOUND.value())) {
+            return null;
+        }
         return response(HttpStatus.NOT_FOUND, "resource_not_found", request);
     }
 
@@ -103,6 +118,12 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiError> handleUnexpectedHttp(Exception exception, HttpServletRequest request,
+                                                         HttpServletResponse servletResponse) throws IOException {
+        ResponseEntity<ApiError> error = handleUnexpected(exception, request);
+        return BrowserErrorPages.send(request, servletResponse, error.getStatusCode().value()) ? null : error;
+    }
+
     public ResponseEntity<ApiError> handleUnexpected(Exception exception, HttpServletRequest request) {
         log.error("Unhandled API error for {} {}", request.getMethod(), request.getRequestURI(), exception);
         return response(HttpStatus.INTERNAL_SERVER_ERROR, "internal_error", request);

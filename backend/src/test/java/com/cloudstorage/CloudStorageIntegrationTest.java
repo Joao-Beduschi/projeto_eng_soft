@@ -206,6 +206,12 @@ class CloudStorageIntegrationTest {
         HttpResponse<String> login = send(client, request("/api/auth/login", "POST", csrfToken,
                 "{\"email\":\"web@example.com\",\"password\":\"a sufficiently long password\"}"));
         assertEquals(200, login.statusCode());
+        String anonymousCookie = csrfResponse.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        String authenticatedCookie = login.headers().firstValue("Set-Cookie").orElseThrow().split(";", 2)[0];
+        assertNotEquals(anonymousCookie, authenticatedCookie);
+        var stale = HttpRequest.newBuilder(URI.create(baseUrl() + "/api/users/me"))
+                .header("Cookie", anonymousCookie).GET().build();
+        assertEquals(401, send(HttpClient.newHttpClient(), stale).statusCode());
         HttpResponse<String> authenticatedCsrf = send(client, request("/api/auth/csrf", "GET", null, null));
         Matcher authenticatedTokenMatcher = Pattern.compile("\\\"token\\\":\\\"([^\\\"]+)\\\"")
                 .matcher(authenticatedCsrf.body());
@@ -522,7 +528,7 @@ class CloudStorageIntegrationTest {
         String anonymous = mvc.perform(get("/")).andExpect(status().isOk())
                 .andExpect(handler().handlerType(HomeController.class))
                 .andExpect(model().attributeDoesNotExist("currentUser"))
-                .andExpect(view().name("index")).andReturn().getResponse().getContentAsString();
+                .andExpect(view().name("auth/login")).andReturn().getResponse().getContentAsString();
         assertTrue(anonymous.contains("action=\"/login\""));
         assertFalse(anonymous.contains("id=\"app-view\""));
 
@@ -540,7 +546,7 @@ class CloudStorageIntegrationTest {
         var owner = SecurityMockMvcRequestPostProcessors.user(principal);
         String root = mvc.perform(get("/").with(owner)).andExpect(status().isOk())
                 .andExpect(model().attribute("currentUser", authService.accountDetails(alice.id())))
-                .andExpect(view().name("index")).andReturn().getResponse().getContentAsString();
+                .andExpect(view().name("workspace/index")).andReturn().getResponse().getContentAsString();
         assertTrue(root.contains("mvc@example.com"));
         assertTrue(root.contains("owner-root.bin"));
         assertTrue(root.contains("/folders/" + folder.id()));
@@ -548,7 +554,7 @@ class CloudStorageIntegrationTest {
         assertFalse(root.contains(alice.passwordHash()));
 
         String nested = mvc.perform(get("/folders/{id}", folder.id()).with(owner))
-                .andExpect(status().isOk()).andExpect(view().name("index"))
+                .andExpect(status().isOk()).andExpect(view().name("workspace/index"))
                 .andReturn().getResponse().getContentAsString();
         assertTrue(nested.contains("Design folder"));
         assertTrue(nested.contains("Nested folder"));
@@ -567,6 +573,47 @@ class CloudStorageIntegrationTest {
     }
 
     @Test
+    void protectedBrowserNavigationRedirectsOnlyToTheLocalLoginPage() throws Exception {
+        HttpClient anonymous = HttpClient.newHttpClient();
+        var page = send(anonymous, HttpRequest.newBuilder(
+                        URI.create(baseUrl() + "/profile?next=https://example.invalid"))
+                .header("Accept", "text/html").GET().build());
+        assertEquals(302, page.statusCode());
+        assertEquals("/login", URI.create(page.headers().firstValue("Location").orElseThrow()).getPath());
+        var api = send(anonymous, HttpRequest.newBuilder(URI.create(baseUrl() + "/api/files"))
+                .header("Accept", "text/html").GET().build());
+        assertEquals(401, api.statusCode());
+        assertTrue(api.body().contains("\"code\":\"unauthorized\""));
+    }
+
+    @Test
+    void concurrentApiRegistrationPreservesNormalizedEmailUniqueness() throws Exception {
+        var barrier = new java.util.concurrent.CyclicBarrier(2);
+        java.util.function.Function<String, java.util.concurrent.Callable<Integer>> register = email -> () -> {
+            HttpClient client = HttpClient.newBuilder()
+                    .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+            String csrf = csrfToken(send(client, request("/api/auth/csrf", "GET", null, null)).body());
+            barrier.await(10, TimeUnit.SECONDS);
+            var result = send(client, request("/api/auth/register", "POST", csrf,
+                    "{\"email\":\"" + email + "\",\"password\":\"a sufficiently long test password\"}"));
+            if (result.statusCode() == 409) {
+                assertTrue(result.body().contains("\"code\":\"email_already_registered\""));
+            }
+            return result.statusCode();
+        };
+        long before = userRepository.count();
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(register.apply(" Concurrent-Registration@example.test "));
+            var second = pool.submit(register.apply("concurrent-registration@EXAMPLE.TEST"));
+            assertEquals(java.util.Set.of(201, 409),
+                    java.util.Set.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)));
+        }
+        assertEquals(before + 1, userRepository.count());
+        assertTrue(userRepository.findByNormalizedEmail("concurrent-registration@example.test").isPresent());
+        loginClient(" CONCURRENT-REGISTRATION@example.test ", "a sufficiently long test password");
+    }
+
+    @Test
     void renderedAuthFormsRegisterLoginAndLogoutWithSessionCsrf() throws Exception {
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
         String credentials = "email=browser%40example.com&password="
@@ -580,7 +627,13 @@ class CloudStorageIntegrationTest {
         var bad = send(client, formRequest("/register", "email=invalid&password=short&_csrf=" + token));
         assertEquals(400, bad.statusCode());
         assertTrue(bad.body().contains("Informe um e-mail válido."));
-        var registered = send(client, formRequest("/register", credentials + "&_csrf=" + token));
+        var mismatch = send(client, formRequest("/register", credentials + "&confirmation=other&_csrf=" + token));
+        assertEquals(400, mismatch.statusCode());
+        assertTrue(mismatch.body().contains("As senhas não coincidem."));
+        assertFalse(mismatch.body().contains("a sufficiently long test password"));
+        assertTrue(userRepository.findByNormalizedEmail("browser@example.com").isEmpty());
+        var registered = send(client, formRequest("/register", credentials + "&confirmation="
+                + URLEncoder.encode("a sufficiently long test password", StandardCharsets.UTF_8) + "&_csrf=" + token));
         assertEquals(302, registered.statusCode());
         assertTrue(registered.headers().firstValue("Location").orElseThrow().endsWith("/files"));
 
@@ -1249,6 +1302,39 @@ class CloudStorageIntegrationTest {
         assertEquals(folders, folderRepository.count());
         try (var paths = Files.walk(STORAGE_ROOT)) {
             assertEquals(objects, paths.filter(Files::isRegularFile).count());
+        }
+    }
+
+    @Test
+    void browserErrorsRenderLocalizedHtmlWithoutChangingStatus() throws Exception {
+        var mappings = webContext.getBean("requestMappingHandlerMapping",
+                org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping.class);
+        var mapping = org.springframework.web.servlet.mvc.method.RequestMappingInfo
+                .paths("/task5-test-server-error").options(mappings.getBuilderConfiguration()).build();
+        mappings.registerMapping(mapping, new BrowserFailureFixture(),
+                BrowserFailureFixture.class.getMethod("fail"));
+        try {
+            UserAccount account = user("task5-browser-errors@example.test");
+            var session = loginClient(account.email(), "a sufficiently long test password");
+            for (var scenario : java.util.Map.of("/task5-missing-page", 404, "/task5-test-server-error", 500)
+                    .entrySet()) {
+                var response = send(session.client(), HttpRequest.newBuilder(URI.create(baseUrl() + scenario.getKey()))
+                        .header("Accept", "text/html").header("Accept-Language", "en").GET().build());
+                assertEquals(scenario.getValue().intValue(), response.statusCode());
+                assertTrue(response.headers().firstValue("Content-Type").orElseThrow().contains("text/html"));
+                assertTrue(response.body().contains("lang=\"en\""));
+                assertTrue(response.body().contains(scenario.getValue() == 404
+                        ? "The requested resource was not found." : "An unexpected server error occurred."));
+                assertFalse(response.body().contains("task5-private-diagnostic"));
+            }
+        } finally {
+            mappings.unregisterMapping(mapping);
+        }
+    }
+
+    public static class BrowserFailureFixture {
+        public void fail() {
+            throw new IllegalStateException("task5-private-diagnostic");
         }
     }
 

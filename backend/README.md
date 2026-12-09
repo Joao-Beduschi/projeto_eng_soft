@@ -12,7 +12,7 @@ Previously, the browser loaded the static workspace directly and every applicati
 
 | Package or resource | Responsibility |
 |---|---|
-| `controller.mvc` | `HomeController` handles `GET /`, prepares the authenticated `currentUser` model attribute through `AuthService`, and forwards to the existing `/index.html`. |
+| `controller.mvc` | `HomeController` handles `GET /`, prepares the authenticated `currentUser` model attribute through `AuthService`, and selects a browser view. |
 | `controller.api` | Auth, file, and folder controllers bind and validate HTTP inputs, delegate operations, and build HTTP responses. `ItemPatch` parses shared PATCH input. |
 | `model`, `dto`, `security` | Domain records describe accounts, files, revisions, folders, and stored objects. DTOs define safe responses. Spring Security owns the authentication principal and filter configuration. |
 | `service` | Services coordinate account and session workflows, ownership, folder contents, transactions, and file lifecycle. `StorageService` performs physical file I/O. |
@@ -30,7 +30,7 @@ The MVC and REST entry points share the same services. The static view does not 
 
 ## Task 02 — Thymeleaf integration
 
-Spring Boot manages `spring-boot-starter-thymeleaf` and resolves [templates/index.html](src/main/resources/templates/index.html) using its default configuration. CSS and JavaScript remain under [static/assets](src/main/resources/static/assets). The former static HTML moved to the template, and `/index.html` redirects to `/`.
+Spring Boot manages `spring-boot-starter-thymeleaf` and resolves the [Thymeleaf templates](src/main/resources/templates) using its default configuration. CSS and JavaScript remain under [static/assets](src/main/resources/static/assets). The former static entry page was replaced by MVC views. The legacy `/index.html` URL redirects to `/`.
 
 | MVC route | Behavior and model |
 |---|---|
@@ -250,6 +250,16 @@ Missing static resources return localized HTTP 404 responses. Unsupported reques
 ## Full regression verification
 
 The Task 3 run passed all 37 Maven tests and extended the Chrome runner to cover nested folders, historical revisions, cross-interface checksums, three-account isolation checks, and application restart. Set `PRIOR_APP_JAR` to the packaged application from commit `0d58287` to run the populated V3-to-V4 upgrade scenario instead of the default Chrome lifecycle. [Readiness assessment and limits](../docs/task-reports/TASK_03_FULL_REGRESSION_VERIFICATION_REPORT.md).
+
+## Academic Correction 08 — Registration and authentication
+
+Browser registration requires password confirmation and signs the new user in on success. Both authentication views link to recovery. Duplicate registration keeps HTTP 409 and offers sign-in or recovery guidance. The REST contract still accepts email and password and returns the existing duplicate-account error code. Normal browser navigation to a protected workspace, folder, or profile redirects to the local login page. API authentication failures retain JSON HTTP 401.
+
+Email is trimmed before validation and normalized to lowercase for account lookup. PostgreSQL enforces case-insensitive uniqueness. The password policy remains 12–128 characters and display name is optional in Profile. External SMTP remains a deployment configuration. Local verification uses isolated SMTP. [Academic Correction 08 report](../docs/task-reports/TASK_04_ACADEMIC_08_REGISTRATION_AUTHENTICATION_REPORT.md).
+
+## Academic Correction 09 — Browser pages and templates
+
+Login and registration have dedicated view names and share the authentication layout. The workspace template serves both root files and nested folders. Password recovery and account templates retain their existing routes. Shared fragments provide the document head, language selector, validation messages, and status feedback. Workspace controls use scoped JavaScript modules and refresh server-rendered listing fragments. Browser error views preserve the HTTP status. REST responses retain the JSON and streaming contracts. [Route map, architecture, and verification](../docs/task-reports/TASK_05_ACADEMIC_09_WEB_PAGE_ORGANIZATION_REPORT.md).
 
 ## Assumptions recorded for this implementation
 

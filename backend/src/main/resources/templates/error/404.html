@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/shared :: head(#{error.resource_not_found}, false, false)}"></head>
+<body>
+  <main class="auth-panel recovery-panel">
+    <div class="auth-panel-inner">
+      <h1 th:text="#{error.resource_not_found}"></h1>
+      <a class="recovery-link" th:href="@{/}" th:text="#{app.home}"></a>
+    </div>
+  </main>
+</body>
+</html>
