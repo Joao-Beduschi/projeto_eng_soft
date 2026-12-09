@@ -99,6 +99,10 @@ Browser MVC pages now resolve distinct authentication, workspace, account, and e
 
 The root Compose stack runs the backend as UID 10001 with PostgreSQL 16 on the internal project network and separate persistent metadata and object volumes. The optional Mailpit override is explicit. The existing host launcher and PostgreSQL-only configuration remain available. This milestone is for loopback operation and preparation, with home-server deployment still pending. [Container architecture and verification](docs/task-reports/TASK_15_DOCKERIZATION_REPORT.md).
 
+## 0.15 Task 16 — Backup and disaster recovery
+
+The Compose backup CLI coordinates a maintenance capture of PostgreSQL and private object storage, verifies ready-file checksums, and publishes a recovery point only after validation. Restoration uses independent database and storage volumes, the recorded app image, and disabled outbound mail. Retention and optional scheduling are operator-controlled. [Operations guide](docs/BACKUP_AND_RECOVERY_GUIDE.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |

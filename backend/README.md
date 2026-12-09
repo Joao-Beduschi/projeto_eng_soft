@@ -328,6 +328,10 @@ docker compose --env-file "$migration_env" -p cloud-migration-check exec -T post
 docker compose --env-file "$migration_env" -p cloud-migration-check up -d --build --wait
 ```
 
+### Backup and recovery
+
+Use the [backup and recovery guide](../docs/BACKUP_AND_RECOVERY_GUIDE.md) for coordinated maintenance backups, optional systemd scheduling, and recovery into replacement Compose resources.
+
 ### Container smoke test
 
 ```bash

@@ -23,3 +23,7 @@ docker compose -f compose.yaml -f compose.mailpit.yaml up -d --build --wait
 Open the [local Mailpit inbox](http://localhost:8025/). The override explicitly selects local email capture. Use the same Compose file arguments for subsequent commands in that mode.
 
 [Testing guide](docs/task-reports/TESTING_GUIDE.md) · [Docker implementation and verification](docs/task-reports/TASK_15_DOCKERIZATION_REPORT.md)
+
+## Back up and recover data
+
+Use the [backup and recovery guide](docs/BACKUP_AND_RECOVERY_GUIDE.md) to create verified database and object-storage backups, configure optional scheduling, or restore into a separate Compose project.

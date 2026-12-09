@@ -1,0 +1,13 @@
+[Unit]
+Description=Cloud Storage coordinated maintenance backup
+After=docker.service snap.docker.dockerd.service
+
+[Service]
+Type=oneshot
+User=BACKUP_OPERATOR
+WorkingDirectory=/absolute/path/to/cloud-storage
+Environment=BACKUP_DIRECTORY=/absolute/path/to/private/backups
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/snap/bin
+ExecStart=/usr/bin/python3 /absolute/path/to/cloud-storage/scripts/backup/cloud-backup.py --project YOUR_COMPOSE_PROJECT create
+TimeoutStartSec=infinity
+UMask=0077
