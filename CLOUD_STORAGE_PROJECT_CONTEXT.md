@@ -75,6 +75,18 @@ Task 06 is complete. Password recovery uses localized Thymeleaf forms and config
 
 Task 07 is complete. Authenticated users can edit their display name, verify a new email address, and change their password. Flyway V4 adds a nullable display name and separate email verification tokens. Sensitive changes preserve account IDs and revoke outdated sessions and outstanding account tokens. The [profile routes, security policy, and verification record](backend/README.md#task-07--user-profile-management) describe the current behavior.
 
+## 0.9 Post-audit browser correction
+
+Audit finding F-07 is resolved in the working tree. Chrome’s native profile and recovery forms send `Origin: null` under `no-referrer`. Six exact POST paths accept this browser request shape only when Fetch Metadata reports `same-origin`. CSRF, the REST exact-origin allowlist, and `no-store` remain active. The repeatable Chrome suite verified every affected native form, session revocation, referrer confidentiality, and byte preservation across browser and Java client downloads. Maven passed 34 of 34 tests. The earlier 404 and 415 correction was present at baseline. Academic Tasks 08 and 09 remain pending. [Dedicated correction report](docs/task-reports/TASK_01_BROWSER_REGRESSION_FIX_REPORT.md).
+
+## 0.10 Post-audit HTTP error correction
+
+Audit finding F-01 is resolved in the working tree. The global advice returns localized 404 for missing resources and 415 for unsupported request formats, retaining Spring’s supported media-type headers. The follow-up preserved `Allow` on 405 and kept 406 distinct from internal failures. Authentication still runs before MVC resolves protected routes. [Task 2 correction report](docs/task-reports/TASK_02_HTTP_ERROR_HANDLING_FIX_REPORT.md).
+
+## 0.11 Full regression verification
+
+Task 3 independently verified the three audit corrections. Maven passed 37 tests, and the expanded Chrome lifecycle verified credential changes, owner isolation, and persisted account and revision data across restart. The readiness assessment applies to single-instance academic development. External deployment checks and dedicated Academic Tasks 08 and 09 remain pending. [Current regression report](docs/task-reports/TASK_03_FULL_REGRESSION_VERIFICATION_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |

@@ -9,10 +9,13 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.MessageSource;
 import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.HttpMediaTypeNotAcceptableException;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
@@ -22,6 +25,7 @@ import org.springframework.web.method.annotation.MethodArgumentTypeMismatchExcep
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.support.MissingServletRequestPartException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -77,7 +81,25 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
     public ResponseEntity<ApiError> handleMethod(HttpRequestMethodNotSupportedException exception,
                                                  HttpServletRequest request) {
-        return response(HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", request);
+        return response(HttpStatus.METHOD_NOT_ALLOWED, "method_not_allowed", request, exception.getHeaders());
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotAcceptableException.class)
+    public ResponseEntity<Void> handleNotAcceptable(HttpMediaTypeNotAcceptableException exception) {
+        // The client has rejected the representation used by the error envelope.
+        return ResponseEntity.status(exception.getStatusCode()).headers(exception.getHeaders()).build();
+    }
+
+    @ExceptionHandler(NoResourceFoundException.class)
+    public ResponseEntity<ApiError> handleMissingResource(NoResourceFoundException exception,
+                                                          HttpServletRequest request) {
+        return response(HttpStatus.NOT_FOUND, "resource_not_found", request);
+    }
+
+    @ExceptionHandler(HttpMediaTypeNotSupportedException.class)
+    public ResponseEntity<ApiError> handleUnsupportedMediaType(HttpMediaTypeNotSupportedException exception,
+                                                               HttpServletRequest request) {
+        return response(HttpStatus.UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type", request, exception.getHeaders());
     }
 
     @ExceptionHandler(Exception.class)
@@ -87,14 +109,22 @@ public class GlobalExceptionHandler {
     }
 
     private ResponseEntity<ApiError> response(HttpStatus status, String code, HttpServletRequest request) {
-        return response(status, code, messages.getMessage("error." + code, null, LocaleContextHolder.getLocale()),
-                request);
+        return response(status, code, request, HttpHeaders.EMPTY);
+    }
+
+    private ResponseEntity<ApiError> response(HttpStatus status, String code, HttpServletRequest request,
+                                              HttpHeaders headers) {
+        String message = messages.getMessage("error." + code, null, LocaleContextHolder.getLocale());
+        return ResponseEntity.status(status).headers(headers).body(error(status, code, message, request));
     }
 
     private ResponseEntity<ApiError> response(HttpStatus status, String code,
                                               String message, HttpServletRequest request) {
-        ApiError error = new ApiError(Instant.now(), status.value(), code, message, request.getRequestURI());
-        return ResponseEntity.status(status).body(error);
+        return ResponseEntity.status(status).body(error(status, code, message, request));
+    }
+
+    private ApiError error(HttpStatus status, String code, String message, HttpServletRequest request) {
+        return new ApiError(Instant.now(), status.value(), code, message, request.getRequestURI());
     }
 
     private boolean hasCause(Throwable throwable, Class<? extends Throwable> causeType) {

@@ -1,5 +1,6 @@
 package com.cloudstorage;
 
+import static org.junit.jupiter.api.Assertions.assertAll;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -143,6 +144,7 @@ class CloudStorageIntegrationTest {
         registry.add("spring.datasource.username", POSTGRES::getUsername);
         registry.add("spring.datasource.password", POSTGRES::getPassword);
         registry.add("app.storage.root", () -> STORAGE_ROOT.toString());
+        registry.add("app.cors.allowed-origins", () -> "http://localhost:3000");
         registry.add("spring.mail.host", () -> "127.0.0.1");
         registry.add("spring.mail.port", INBOX::port);
         registry.add("spring.mail.properties[mail.smtp.auth]", () -> false);
@@ -1178,6 +1180,205 @@ class CloudStorageIntegrationTest {
             assertEquals(java.util.Set.of(200, 401), java.util.Set.of(a.get(10, TimeUnit.SECONDS), b.get(10, TimeUnit.SECONDS)));
         }
         assertEquals(1L, userRepository.findCredentialVersion(account.id()).orElseThrow());
+    }
+
+    @Test
+    void auditExpectedClientErrorsDoNotBecomeInternalErrors() throws Exception {
+        UserAccount account = user("audit-errors@example.com");
+        var session = loginClient(account.email(), "a sufficiently long test password");
+        var missing = send(session.client(), request("/assets/audit-missing.css", "GET", null, null));
+        var unsupported = send(session.client(), HttpRequest.newBuilder(URI.create(baseUrl() + "/api/folders"))
+                .header("X-CSRF-TOKEN", session.csrfToken())
+                .header("Content-Type", "text/plain")
+                .POST(HttpRequest.BodyPublishers.ofString("unsupported media test")).build());
+        assertAll(
+                () -> assertEquals(404, missing.statusCode(), "Missing static asset"),
+                () -> assertEquals(415, unsupported.statusCode(), "Unsupported input media type"),
+                () -> assertTrue(missing.body().contains("\"code\":\"resource_not_found\"")),
+                () -> assertTrue(unsupported.body().contains("\"code\":\"unsupported_media_type\"")),
+                () -> assertTrue(unsupported.headers().firstValue("Accept").orElseThrow().contains("application/json")));
+    }
+
+    @Test
+    void missingAssetsAndRoutesReturnSanitizedLocalizedErrors() throws Exception {
+        UserAccount account = user("task2-missing-paths@example.com");
+        var client = loginClient(account.email(), "a sufficiently long test password").client();
+        for (String path : java.util.List.of("/assets/task2-missing.css", "/assets/task2-missing.js",
+                "/assets/task2-missing.png", "/task2-missing.ico", "/task2-missing-route")) {
+            var missing = send(client, HttpRequest.newBuilder(URI.create(baseUrl() + path))
+                    .header("Accept-Language", "en").GET().build());
+            assertEquals(404, missing.statusCode(), path);
+            assertTrue(missing.body().contains("\"code\":\"resource_not_found\""));
+            assertTrue(missing.body().contains("The requested resource was not found."));
+            assertFalse(missing.body().contains("NoResourceFoundException"));
+            assertFalse(missing.body().contains(STORAGE_ROOT.toString()));
+            assertFalse(missing.body().contains("\"trace\""));
+        }
+        var portuguese = send(client, HttpRequest.newBuilder(URI.create(baseUrl() + "/assets/task2-missing.css"))
+                .header("Accept-Language", "pt-BR").GET().build());
+        assertEquals(404, portuguese.statusCode());
+        assertTrue(portuguese.body().contains("O recurso solicitado não foi encontrado."));
+        var stylesheet = send(client, request("/assets/styles.css", "GET", null, null));
+        assertEquals(200, stylesheet.statusCode());
+        assertTrue(stylesheet.headers().firstValue("Content-Type").orElseThrow().startsWith("text/css"));
+    }
+
+    @Test
+    void invalidMediaAndMethodPreserveHeadersAndDoNotWriteData() throws Exception {
+        UserAccount account = user("task2-http-contract@example.com");
+        var session = loginClient(account.email(), "a sufficiently long test password");
+        long records = fileRepository.count();
+        long folders = folderRepository.count();
+        long objects;
+        try (var paths = Files.walk(STORAGE_ROOT)) {
+            objects = paths.filter(Files::isRegularFile).count();
+        }
+        var upload = send(session.client(), request("/api/files", "POST", session.csrfToken(), "{}"));
+        assertEquals(415, upload.statusCode());
+        assertTrue(upload.headers().firstValue("Accept").orElseThrow().contains("multipart/form-data"));
+        assertTrue(upload.body().contains("\"code\":\"unsupported_media_type\""));
+        var malformed = send(session.client(), request("/api/folders", "POST", session.csrfToken(), "{"));
+        assertEquals(400, malformed.statusCode());
+        var method = send(session.client(), request("/api/folders", "PUT", session.csrfToken(), null));
+        assertEquals(405, method.statusCode());
+        assertTrue(method.headers().firstValue("Allow").orElseThrow().contains("POST"));
+        var responseType = send(session.client(), HttpRequest.newBuilder(URI.create(baseUrl() + "/api/folders"))
+                .header("Accept", "image/png").GET().build());
+        assertEquals(406, responseType.statusCode());
+        assertEquals(records, fileRepository.count());
+        assertEquals(folders, folderRepository.count());
+        try (var paths = Files.walk(STORAGE_ROOT)) {
+            assertEquals(objects, paths.filter(Files::isRegularFile).count());
+        }
+    }
+
+    @Test
+    void adviceKeepsOversizedAndUnexpectedFailuresDistinct() throws Exception {
+        var advice = webContext.getBean(com.cloudstorage.exception.GlobalExceptionHandler.class);
+        var request = new org.springframework.mock.web.MockHttpServletRequest("GET", "/task2-fixture");
+        var oversized = advice.handleTooLarge(
+                new org.springframework.web.multipart.MaxUploadSizeExceededException(1), request);
+        assertEquals(413, oversized.getStatusCode().value());
+        assertEquals("file_too_large", oversized.getBody().code());
+        var unexpected = advice.handleUnexpected(new IllegalStateException("private-test-diagnostic"), request);
+        assertEquals(500, unexpected.getStatusCode().value());
+        assertEquals("internal_error", unexpected.getBody().code());
+        assertFalse(unexpected.getBody().message().contains("private-test-diagnostic"));
+    }
+
+    @Test
+    void auditNativeNoReferrerFormsAcceptValidCsrfSubmissions() throws Exception {
+        UserAccount account = user("audit-native-forms@example.com");
+        var authenticated = loginClient(account.email(), "a sufficiently long test password");
+        var profile = send(authenticated.client(), request("/profile", "GET", null, null));
+        assertEquals("no-referrer", profile.headers().firstValue("Referrer-Policy").orElseThrow());
+        var profileSubmit = send(authenticated.client(), nativeNoReferrerForm("/profile",
+                "displayName=Audit+Name&_csrf=" + formToken(profile.body())));
+
+        HttpClient anonymous = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+        var recoveryPage = send(anonymous, request("/forgot-password", "GET", null, null));
+        assertEquals("no-referrer", recoveryPage.headers().firstValue("Referrer-Policy").orElseThrow());
+        var recoverySubmit = send(anonymous, nativeNoReferrerForm("/forgot-password",
+                "email=unknown-audit%40example.com&_csrf=" + formToken(recoveryPage.body())));
+        assertAll(
+                () -> assertEquals(302, profileSubmit.statusCode(), "Native profile POST with valid CSRF"),
+                () -> assertEquals(302, recoverySubmit.statusCode(), "Native recovery POST with valid CSRF"));
+
+        var missingCsrf = send(authenticated.client(), nativeNoReferrerForm("/profile",
+                "displayName=Rejected"));
+        var crossSite = send(authenticated.client(), nativeForm("/profile",
+                "displayName=Rejected&_csrf=" + formToken(profile.body()), "null", "cross-site"));
+        var differentOrigin = send(authenticated.client(), nativeForm("/profile",
+                "displayName=Rejected&_csrf=" + formToken(profile.body()), "http://localhost:3000", "same-site"));
+        assertAll(
+                () -> assertEquals(403, missingCsrf.statusCode()),
+                () -> assertTrue(missingCsrf.body().contains("\"code\":\"forbidden\"")),
+                () -> assertEquals(403, crossSite.statusCode()),
+                () -> assertEquals(403, differentOrigin.statusCode()),
+                () -> assertEquals("Audit Name", userRepository.findProfile(account.id()).orElseThrow().displayName()));
+
+        var apiPreflight = send(anonymous, HttpRequest.newBuilder(URI.create(baseUrl() + "/api/auth/login"))
+                .header("Origin", "http://localhost:3000")
+                .header("Access-Control-Request-Method", "POST")
+                .method("OPTIONS", HttpRequest.BodyPublishers.noBody()).build());
+        assertEquals(200, apiPreflight.statusCode());
+        assertEquals("http://localhost:3000",
+                apiPreflight.headers().firstValue("Access-Control-Allow-Origin").orElseThrow());
+        var opaqueOriginApi = send(anonymous, nativeNoReferrerForm("/api/auth/login",
+                "_csrf=" + formToken(recoveryPage.body())));
+        assertEquals(403, opaqueOriginApi.statusCode());
+        assertTrue(opaqueOriginApi.headers().firstValue("Access-Control-Allow-Origin").isEmpty());
+    }
+
+    private HttpRequest nativeNoReferrerForm(String path, String body) {
+        return nativeForm(path, body, "null", "same-origin");
+    }
+
+    private HttpRequest nativeForm(String path, String body, String origin, String fetchSite) {
+        return HttpRequest.newBuilder(URI.create(baseUrl() + path))
+                .header("Origin", origin)
+                .header("Sec-Fetch-Site", fetchSite)
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .POST(HttpRequest.BodyPublishers.ofString(body)).build();
+    }
+
+    @Test
+    void auditRejectedSmtpDeliveryPreservesCredentialsAndGenericConfirmation() throws Exception {
+        UserAccount account = user("audit-mail-unavailable@example.com");
+        HttpClient browser = HttpClient.newBuilder()
+                .cookieHandler(new CookieManager(null, CookiePolicy.ACCEPT_ALL)).build();
+        String form = send(browser, request("/forgot-password?lang=en", "GET", null, null)).body();
+        INBOX.rejectNextMessage();
+        assertEquals(302, send(browser, formRequest("/forgot-password",
+                "email=" + encoded(account.email()) + "&_csrf=" + formToken(form))).statusCode());
+        var confirmed = send(browser, request("/forgot-password", "GET", null, null));
+        assertTrue(confirmed.body().contains("If an account exists for this email address"));
+        passwordRecoveryExecutor.submit(() -> {}).get(8, TimeUnit.SECONDS);
+        assertTrue(INBOX.isEmpty());
+        assertEquals(0L, userRepository.findCredentialVersion(account.id()).orElseThrow());
+        var session = loginClient(account.email(), "a sufficiently long test password");
+        assertEquals(200, send(session.client(), request("/api/users/me", "GET", null, null)).statusCode());
+    }
+
+    @Test
+    void auditRecoveryAndAuthenticatedPasswordChangeSerializeOnTheSameAccount() throws Exception {
+        UserAccount account = user("audit-credential-race@example.com");
+        String original = "a sufficiently long test password";
+        String resetPassword = "the audit recovery password";
+        String profilePassword = "the audit profile password";
+        String resetSecret = "Q".repeat(43);
+        Instant now = Instant.now();
+        seedToken(account.id(), resetSecret, now, now.plusSeconds(120));
+        var obsolete = loginClient(account.email(), original);
+        UserPrincipal principal = new UserPrincipal(account.id(), account.email(), null, 0);
+        CountDownLatch gate = new CountDownLatch(1);
+
+        boolean resetWon;
+        int profileStatus;
+        try (ExecutorService pool = Executors.newFixedThreadPool(2)) {
+            Future<Boolean> reset = pool.submit(() -> {
+                gate.await();
+                return recovery.reset(resetSecret, new ResetPasswordRequest(resetPassword, resetPassword));
+            });
+            Future<Integer> profile = pool.submit(() -> {
+                gate.await();
+                return statusOf(() -> profiles.changePassword(principal,
+                        new ChangePasswordRequest(original, new ResetPasswordRequest(profilePassword, profilePassword))));
+            });
+            gate.countDown();
+            resetWon = reset.get(10, TimeUnit.SECONDS);
+            profileStatus = profile.get(10, TimeUnit.SECONDS);
+        }
+
+        assertEquals(resetWon ? 401 : 200, profileStatus);
+        assertEquals(1L, userRepository.findCredentialVersion(account.id()).orElseThrow());
+        assertFalse(recovery.isValid(resetSecret));
+        assertEquals(401, send(obsolete.client(), request("/api/users/me", "GET", null, null)).statusCode());
+        assertLoginRejected(account.email(), original);
+        assertLoginRejected(account.email(), resetWon ? profilePassword : resetPassword);
+        var fresh = loginClient(account.email(), resetWon ? resetPassword : profilePassword);
+        assertEquals(200, send(fresh.client(), request("/api/users/me", "GET", null, null)).statusCode());
     }
 
     private void seedEmailToken(UUID user, String email, String token, long version, Instant created, Instant expires)

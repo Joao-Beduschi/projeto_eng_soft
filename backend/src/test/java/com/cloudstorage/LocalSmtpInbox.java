@@ -18,9 +18,11 @@ import java.util.Properties;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 final class LocalSmtpInbox implements AutoCloseable {
     private final ServerSocket listener;
+    private final AtomicBoolean rejectNextMessage = new AtomicBoolean();
     private final BlockingQueue<MimeMessage> messages = new LinkedBlockingQueue<>();
 
     LocalSmtpInbox() {
@@ -42,6 +44,10 @@ final class LocalSmtpInbox implements AutoCloseable {
             throw new AssertionError("The local SMTP inbox received no email");
         }
         return message;
+    }
+
+    void rejectNextMessage() {
+        rejectNextMessage.set(true);
     }
 
     boolean isEmpty() {
@@ -77,6 +83,10 @@ final class LocalSmtpInbox implements AutoCloseable {
                         StringBuilder data = new StringBuilder();
                         while ((line = input.readLine()) != null && !line.equals(".")) {
                             data.append(line.startsWith("..") ? line.substring(1) : line).append("\r\n");
+                        }
+                        if (rejectNextMessage.getAndSet(false)) {
+                            reply(output, "451 Local fixture temporarily rejects delivery");
+                            continue;
                         }
                         byte[] bytes = data.toString().getBytes(StandardCharsets.ISO_8859_1);
                         messages.add(new MimeMessage(Session.getInstance(new Properties()),

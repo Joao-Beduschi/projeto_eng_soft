@@ -230,6 +230,27 @@ A packaged-build smoke test upgraded a populated V3 database to V4, saved a Unic
 
 Task 07 is complete.
 
+## Post-audit Chrome form regression
+
+Chrome submits native forms from `no-referrer` pages with `Origin: null`. The audited global CORS configuration rejected those requests before CSRF validation. The correction keeps the exact-origin CORS allowlist on `/api/**` and recognizes only the six affected POST routes when browser Fetch Metadata reports `same-origin`. CSRF and the sensitive pages’ `no-referrer` and `no-store` policies still apply.
+
+To reproduce the verification, run these commands from the repository root. The browser runner requires a non-root account, a JDK, Python 3.10+, Node.js 22+, Chrome or Chromium, and PostgreSQL binaries. Set `PG_BINDIR` to override `/usr/lib/postgresql/16/bin` or `CHROME_BIN` to select a browser. The runner starts its own loopback application, PostgreSQL, SMTP, and temporary storage.
+
+```bash
+backend/.tools/apache-maven-3.10.0/bin/mvn -f backend/pom.xml -B -ntp clean verify
+python3 backend/src/test/browser/run-account-forms.py
+```
+
+All 34 Maven tests passed before and after the browser test was added. Chrome passed all six native form workflows, rejected missing and invalid CSRF, and verified that token-bearing pages sent no referrer. Browser and Java client downloads matched the original SHA-256. The earlier 404 and 415 correction was already present at baseline. [Dedicated correction report](../docs/task-reports/TASK_01_BROWSER_REGRESSION_FIX_REPORT.md).
+
+## Post-audit HTTP error handling
+
+Missing static resources return localized HTTP 404 responses. Unsupported request content types return localized HTTP 415 responses with the supported types in `Accept`. The shared advice also preserves `Allow` on a 405 and returns an empty 406 when the requested representation is unavailable. Unexpected failures retain the sanitized HTTP 500 response. See the [Task 2 correction report](../docs/task-reports/TASK_02_HTTP_ERROR_HANDLING_FIX_REPORT.md) for the original findings, test results, and verification commands.
+
+## Full regression verification
+
+The Task 3 run passed all 37 Maven tests and extended the Chrome runner to cover nested folders, historical revisions, cross-interface checksums, three-account isolation checks, and application restart. Set `PRIOR_APP_JAR` to the packaged application from commit `0d58287` to run the populated V3-to-V4 upgrade scenario instead of the default Chrome lifecycle. [Readiness assessment and limits](../docs/task-reports/TASK_03_FULL_REGRESSION_VERIFICATION_REPORT.md).
+
 ## Assumptions recorded for this implementation
 
 - Java 21, Spring Boot 4.1.2, PostgreSQL 15 or newer, Spring Data JPA with Hibernate, and Flyway migrations.
