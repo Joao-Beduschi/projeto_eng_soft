@@ -1,9 +1,11 @@
 package com.cloudstorage.controller.api;
 
+import com.cloudstorage.dto.FileComparisonResult;
 import com.cloudstorage.dto.FileResponse;
 import com.cloudstorage.dto.FileVersionHistoryResponse;
 import com.cloudstorage.dto.FileVersionResponse;
 import com.cloudstorage.security.UserPrincipal;
+import com.cloudstorage.service.FileComparisonService;
 import com.cloudstorage.service.FileService;
 import com.cloudstorage.service.FileVersionService;
 import java.io.IOException;
@@ -41,11 +43,13 @@ public class FileController {
 
     private final FileService files;
     private final FileVersionService versions;
+    private final FileComparisonService comparisons;
 
     @Autowired
-    public FileController(FileService files, FileVersionService versions) {
+    public FileController(FileService files, FileVersionService versions, FileComparisonService comparisons) {
         this.files = files;
         this.versions = versions;
+        this.comparisons = comparisons;
     }
 
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -61,6 +65,20 @@ public class FileController {
             @AuthenticationPrincipal UserPrincipal user, @PathVariable UUID id) {
         FileVersionHistoryResponse history = versions.list(id, user.id());
         return ResponseEntity.ok().eTag(history.currentEtag()).body(history);
+    }
+
+    @GetMapping("/{id}/versions/compare")
+    public ResponseEntity<FileComparisonResult> compareVersions(
+            @AuthenticationPrincipal UserPrincipal user,
+            @PathVariable UUID id,
+            @RequestParam("base") UUID baseVersionId,
+            @RequestParam("target") UUID targetVersionId,
+            @RequestParam(name = "context", required = false) Integer contextLines) {
+        FileComparisonResult result = comparisons.compareVersions(
+                user.id(), id, baseVersionId, targetVersionId, contextLines);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CACHE_CONTROL, "private, no-store")
+                .body(result);
     }
 
     @PostMapping(path = "/{id}/versions", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)

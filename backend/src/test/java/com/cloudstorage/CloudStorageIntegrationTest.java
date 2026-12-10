@@ -157,6 +157,7 @@ class CloudStorageIntegrationTest {
     @BeforeEach
     void clearTestData() throws IOException {
         jdbc.update("UPDATE files SET status = 'deleting', current_version_id = NULL");
+        jdbc.update("DELETE FROM file_shares");
         jdbc.update("DELETE FROM file_versions");
         jdbc.update("DELETE FROM files");
         jdbc.update("DELETE FROM folders");

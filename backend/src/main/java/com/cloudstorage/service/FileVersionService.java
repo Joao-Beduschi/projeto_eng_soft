@@ -2,6 +2,7 @@ package com.cloudstorage.service;
 
 import com.cloudstorage.dto.FileVersionHistoryResponse;
 import com.cloudstorage.dto.FileVersionResponse;
+import com.cloudstorage.dto.VersionHistoryViewModel;
 import com.cloudstorage.exception.ApiException;
 import com.cloudstorage.model.FileRecord;
 import com.cloudstorage.model.FileVersionRecord;
@@ -9,6 +10,8 @@ import com.cloudstorage.model.StoredObject;
 import com.cloudstorage.repository.DatabaseConstraints;
 import com.cloudstorage.repository.FileRepository;
 import com.cloudstorage.repository.FileVersionRepository;
+import com.cloudstorage.service.FileAccessService.EffectiveAccess;
+import com.cloudstorage.service.FileAccessService.FileOperation;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -19,8 +22,11 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -31,6 +37,7 @@ public class FileVersionService {
 
     private final FileRepository files;
     private final FileVersionRepository versions;
+    private final FileAccessService fileAccess;
     private final StorageService storage;
     private final TransactionTemplate transactions;
     private final long maxFileSize;
@@ -38,32 +45,92 @@ public class FileVersionService {
     @Autowired
     public FileVersionService(FileRepository files,
                               FileVersionRepository versions,
+                              FileAccessService fileAccess,
                               StorageService storage,
                               TransactionTemplate transactions,
                               @Value("${app.storage.max-file-size-bytes:104857600}") long maxFileSize) {
         this.files = files;
         this.versions = versions;
+        this.fileAccess = fileAccess;
         this.storage = storage;
         this.transactions = transactions;
         this.maxFileSize = maxFileSize;
     }
 
-    public FileVersionHistoryResponse list(UUID fileId, UUID ownerId) {
-        FileRecord file = findReadyFile(fileId, ownerId);
-        FileVersionRecord current = versions.findCurrentReadyOwned(fileId, ownerId)
+    public FileVersionHistoryResponse list(UUID fileId, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(fileId, userId, FileOperation.READ_FILE);
+        FileVersionRecord current = versions.findCurrentReady(fileId)
                 .orElseThrow(() -> storageMetadataError(fileId));
-        List<FileVersionResponse> history = versions.listReadyOwned(fileId, ownerId).stream()
+        List<FileVersionResponse> history = versions.listReady(fileId).stream()
                 .map(version -> toResponse(version, version.id().equals(file.currentVersionId())))
                 .toList();
         return new FileVersionHistoryResponse(fileId, current.versionNumber(),
                 etag(fileId, current.versionNumber()), history);
     }
 
-    public FileVersionResponse get(UUID fileId, int versionNumber, UUID ownerId) {
-        FileRecord file = findReadyFile(fileId, ownerId);
-        FileVersionRecord version = versions.findReadyOwned(fileId, versionNumber, ownerId)
+    public FileVersionResponse get(UUID fileId, int versionNumber, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(fileId, userId, FileOperation.READ_FILE);
+        FileVersionRecord version = versions.findReady(fileId, versionNumber)
                 .orElseThrow(() -> notFound("file_version"));
         return toResponse(version, version.id().equals(file.currentVersionId()));
+    }
+
+    @Transactional(readOnly = true)
+    public VersionHistoryViewModel getVersionHistoryView(UUID fileId, UUID userId, int requestedPage,
+                                                         int requestedPageSize) {
+        EffectiveAccess access = fileAccess.resolveReadAccess(fileId, userId);
+        FileRecord file = access.file();
+        FileVersionRecord current = versions.findCurrentReady(fileId)
+                .orElseThrow(() -> storageMetadataError(fileId));
+        int pageSize = Math.max(1, Math.min(requestedPageSize, 50));
+        int page = Math.max(1, requestedPage);
+        Page<VersionHistoryViewModel.VersionRow> slice = versions.findPageWithAuthor(
+                fileId, PageRequest.of(page - 1, pageSize));
+        int totalPages = Math.max(1, slice.getTotalPages());
+        if (page > totalPages) {
+            page = totalPages;
+            slice = versions.findPageWithAuthor(fileId, PageRequest.of(page - 1, pageSize));
+        }
+        List<VersionHistoryViewModel.VersionItem> items = slice.getContent().stream()
+                .map(row -> VersionHistoryViewModel.VersionItem.from(row, row.id().equals(file.currentVersionId())))
+                .toList();
+        UUID visibleFolderId = file.ownerId().equals(userId) ? file.folderId() : null;
+        return new VersionHistoryViewModel(
+                file.id(),
+                file.name(),
+                visibleFolderId,
+                access.role(),
+                current.versionNumber(),
+                etag(file.id(), current.versionNumber()),
+                access.canCreateVersion(),
+                access.canRestoreVersion(),
+                page,
+                pageSize,
+                slice.getTotalElements(),
+                totalPages,
+                items);
+    }
+
+    public VersionDownload openDownloadByVersionId(UUID fileId, UUID versionId, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(fileId, userId, FileOperation.READ_FILE);
+        FileVersionRecord version = versions.findReadyById(fileId, versionId)
+                .orElseThrow(() -> notFound("file_version"));
+        try {
+            storage.verifyReadable(version.storageKey());
+            return new VersionDownload(file.name(), version,
+                    toResponse(version, version.id().equals(file.currentVersionId())));
+        } catch (IOException exception) {
+            log.error("Stored bytes are unavailable for file {} version id {}", fileId, versionId, exception);
+            throw storageMetadataError(fileId);
+        }
+    }
+
+    public FileVersionResponse restoreByVersionId(UUID fileId, UUID versionId, UUID userId,
+                                                  String ifMatch, String changeMessage) {
+        fileAccess.requireAccess(fileId, userId, FileOperation.RESTORE_VERSION);
+        FileVersionRecord source = versions.findReadyById(fileId, versionId)
+                .orElseThrow(() -> notFound("file_version"));
+        return restore(fileId, source.versionNumber(), userId, ifMatch, changeMessage);
     }
 
     public FileVersionResponse upload(UUID fileId, UUID ownerId, String ifMatch,
@@ -117,9 +184,9 @@ public class FileVersionService {
         }
     }
 
-    public VersionDownload openDownload(UUID fileId, int versionNumber, UUID ownerId) {
-        FileRecord file = findReadyFile(fileId, ownerId);
-        FileVersionRecord version = versions.findReadyOwned(fileId, versionNumber, ownerId)
+    public VersionDownload openDownload(UUID fileId, int versionNumber, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(fileId, userId, FileOperation.READ_FILE);
+        FileVersionRecord version = versions.findReady(fileId, versionNumber)
                 .orElseThrow(() -> notFound("file_version"));
         try {
             storage.verifyReadable(version.storageKey());
@@ -137,14 +204,16 @@ public class FileVersionService {
         }
     }
 
-    private Reservation reserve(UUID fileId, UUID ownerId, String ifMatch, Long uploadSize,
+    private Reservation reserve(UUID fileId, UUID actorUserId, String ifMatch, Long uploadSize,
                                 String changeMessage, Integer restoreVersionNumber) {
         int expectedVersion = parseIfMatch(fileId, ifMatch);
+        FileOperation operation = restoreVersionNumber != null
+                ? FileOperation.RESTORE_VERSION
+                : FileOperation.CREATE_VERSION;
         try {
             return transactions.execute(status -> {
-                FileRecord file = files.findReadyOwnedForUpdate(fileId, ownerId)
-                        .orElseThrow(() -> notFound("file"));
-                FileVersionRecord current = versions.findCurrentReadyOwned(fileId, ownerId)
+                FileRecord file = fileAccess.requireAccessForUpdate(fileId, actorUserId, operation);
+                FileVersionRecord current = versions.findCurrentReady(fileId)
                         .orElseThrow(() -> storageMetadataError(fileId));
                 if (current.versionNumber() != expectedVersion) {
                     throw staleVersion(current.versionNumber());
@@ -153,7 +222,7 @@ public class FileVersionService {
                 FileVersionRecord source = null;
                 long size;
                 if (restoreVersionNumber != null) {
-                    source = versions.findReadyOwned(fileId, restoreVersionNumber, ownerId)
+                    source = versions.findReady(fileId, restoreVersionNumber)
                             .orElseThrow(() -> notFound("file_version"));
                     size = source.sizeBytes();
                 } else {
@@ -165,10 +234,10 @@ public class FileVersionService {
                 }
 
                 FileVersionRecord pending = new FileVersionRecord(UUID.randomUUID(), fileId,
-                        current.versionNumber() + 1, ownerId, null, UUID.randomUUID(), size,
+                        current.versionNumber() + 1, actorUserId, null, UUID.randomUUID(), size,
                         null, changeMessage, "pending");
                 FileVersionRecord reserved = versions.createPending(pending);
-                return new Reservation(file, current, reserved, source);
+                return new Reservation(file, actorUserId, operation, current, reserved, source);
             });
         } catch (DataIntegrityViolationException exception) {
             if (!DatabaseConstraints.isUniqueViolation(exception, "file_versions_file_id_version_number_key")) {
@@ -180,12 +249,19 @@ public class FileVersionService {
 
     private FileVersionResponse complete(Reservation reservation, StoredObject stored) {
         transactions.executeWithoutResult(status -> {
-            if (versions.markReady(reservation.version().id(), reservation.file().id(),
+            FileRecord lockedFile = fileAccess.requireAccessForUpdate(
+                    reservation.file().id(), reservation.actorUserId(), reservation.operation());
+            if (!reservation.current().id().equals(lockedFile.currentVersionId())) {
+                FileVersionRecord latest = versions.findCurrentReady(lockedFile.id())
+                        .orElseThrow(() -> storageMetadataError(lockedFile.id()));
+                throw staleVersion(latest.versionNumber());
+            }
+            if (versions.markReady(reservation.version().id(), lockedFile.id(),
                     stored.sizeBytes(), stored.sha256()) != 1) {
                 throw new IllegalStateException("Pending revision metadata is unavailable");
             }
-            int updated = files.advanceCurrentVersion(reservation.file().id(),
-                    reservation.file().ownerId(), reservation.current().id(),
+            int updated = files.advanceCurrentVersion(lockedFile.id(),
+                    lockedFile.ownerId(), reservation.current().id(),
                     reservation.version().id(), reservation.version().storageKey(),
                     stored.sizeBytes(), stored.sha256(), stored.detectedMimeType());
             if (updated != 1) {
@@ -202,8 +278,7 @@ public class FileVersionService {
 
     private void abort(Reservation reservation, boolean storageCommitted) {
         try {
-            if (versions.findReadyOwned(reservation.file().id(), reservation.version().versionNumber(),
-                    reservation.file().ownerId()).isPresent()) {
+            if (versions.findReady(reservation.file().id(), reservation.version().versionNumber()).isPresent()) {
                 // A commit may have succeeded even if the connection failed while reporting its result.
                 // Keep both its bytes and metadata rather than risking a dangling ready revision.
                 return;
@@ -225,10 +300,6 @@ public class FileVersionService {
         } catch (RuntimeException exception) {
             log.warn("Could not remove pending revision metadata {}", reservation.version().id(), exception);
         }
-    }
-
-    private FileRecord findReadyFile(UUID fileId, UUID ownerId) {
-        return files.findReadyOwned(fileId, ownerId).orElseThrow(() -> notFound("file"));
     }
 
     private void validateSize(long size) {
@@ -296,7 +367,8 @@ public class FileVersionService {
                                   FileVersionResponse metadata) {
     }
 
-    private record Reservation(FileRecord file, FileVersionRecord current,
-                               FileVersionRecord version, FileVersionRecord source) {
+    private record Reservation(FileRecord file, UUID actorUserId, FileOperation operation,
+                               FileVersionRecord current, FileVersionRecord version,
+                               FileVersionRecord source) {
     }
 }

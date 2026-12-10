@@ -3,6 +3,7 @@ package com.cloudstorage.service;
 import com.cloudstorage.model.FileRecord;
 import com.cloudstorage.model.FileVersionRecord;
 import com.cloudstorage.repository.FileRepository;
+import com.cloudstorage.repository.FileShareRepository;
 import com.cloudstorage.repository.FileVersionRepository;
 import java.io.IOException;
 import java.time.Instant;
@@ -21,13 +22,15 @@ public class FileReconciliationService implements ApplicationRunner {
     private static final Logger log = LoggerFactory.getLogger(FileReconciliationService.class);
     private final FileRepository files;
     private final FileVersionRepository versions;
+    private final FileShareRepository shares;
     private final StorageService storage;
 
     @Autowired
     public FileReconciliationService(FileRepository files, FileVersionRepository versions,
-                                     StorageService storage) {
+                                     FileShareRepository shares, StorageService storage) {
         this.files = files;
         this.versions = versions;
+        this.shares = shares;
         this.storage = storage;
     }
 
@@ -47,6 +50,7 @@ public class FileReconciliationService implements ApplicationRunner {
                     for (UUID key : keys) {
                         storage.delete(key);
                     }
+                    shares.deleteAllForFile(record.id());
                     versions.deleteAllForFile(record.id());
                     files.deleteWithStatus(record.id(), record.status());
                 } catch (IOException | RuntimeException exception) {

@@ -103,6 +103,14 @@ The root Compose stack runs the backend as UID 10001 with PostgreSQL 16 on the i
 
 The Compose backup CLI coordinates a maintenance capture of PostgreSQL and private object storage, verifies ready-file checksums, and publishes a recovery point only after validation. Restoration uses independent database and storage volumes, the recorded app image, and disabled outbound mail. Retention and optional scheduling are operator-controlled. [Operations guide](docs/BACKUP_AND_RECOVERY_GUIDE.md).
 
+## 0.16 Task 08 & Task 09 — User-to-User File Sharing and VIEW/EDIT Permissions
+
+Registered users can now share individual files with other registered accounts using immutable file and user UUIDs, without creating physical storage copies. Flyway `V5__file_shares.sql` introduces `file_shares` with read-only `VIEW` sharing, uniqueness, cascading cleanup on file deletion, and a self-share prevention trigger. Flyway `V6__file_share_edit_permission.sql` extends `valid_share_permission` to allow `VIEW` and `EDIT` while preserving all existing `VIEW` shares. `FileAccessService` centralizes operation-level authorization (`READ_FILE`, `CREATE_VERSION`, `RESTORE_VERSION`, `RENAME_FILE`, `MOVE_FILE`, `DELETE_FILE`, `MANAGE_SHARING`). `EDIT` recipients can upload and restore append-only revisions attributed to their own authenticated account (`uploader_user_id`), with `PESSIMISTIC_WRITE` locking and commit-time re-authorization protecting against concurrent edits, downgrades, revocations, and file deletions. Owner-only administration, CSRF, CORS, and three-account isolation are verified by automated tests. Reports: [Task 08 report](docs/task-reports/TASK_08_FILE_SHARING_REPORT.md) · [Task 09 report](docs/task-reports/TASK_09_SHARING_PERMISSIONS_REPORT.md).
+
+## 0.17 Task 10 & Task 11 — Version History Web Interface and File Comparison Engine
+
+Authorized users can inspect and manage file revision history directly in the browser via server-rendered Thymeleaf views (`/files/{fileId}/versions`, `/files/{fileId}/versions/{versionId}/download`, `/files/{fileId}/versions/{versionId}/restore`), integrated with workspace file rows, paginated newest-first history, permission-aware controls (`OWNER`/`EDIT`/`VIEW`), CSRF protection, `pt-BR`/`en` localization, and live headless Chrome verification. The backend comparison engine (`FileComparisonService`, `MyersLineDiff`, `TextVersionDecoder`) exposes read-only `GET /api/files/{id}/versions/compare?base={baseVersionId}&target={targetVersionId}` using a deterministic, complexity-bounded Myers O(ND) line diff with strict UTF-8 decoding, disguised-binary rejection, configurable resource ceilings, hunk context grouping, and `Cache-Control: private, no-store`. Reports: [Task 10 report](docs/task-reports/TASK_10_VERSION_HISTORY_UI_REPORT.md) · [Task 11 report](docs/task-reports/TASK_11_FILE_COMPARISON_ENGINE_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |

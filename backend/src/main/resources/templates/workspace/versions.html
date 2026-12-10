@@ -1,0 +1,191 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f8fc">
+  <title th:text="${history.fileName + ' — ' + #messages.msg('versions.title')}"></title>
+  <link rel="stylesheet" th:href="@{/assets/styles.css}">
+  <script type="module" th:src="@{/assets/versions.js}"></script>
+</head>
+<body>
+  <div th:replace="~{fragments/shared :: toasts}"></div>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand sidebar-brand" th:href="@{/}" th:aria-label="#{app.home}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none"><path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>Cloudspace</span>
+      </a>
+
+      <a class="side-link" th:href="@{/files}">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.8 6.5A1.7 1.7 0 0 1 5.5 4.8h4l1.8 1.8h7.2a1.7 1.7 0 0 1 1.7 1.7v9.9a1.7 1.7 0 0 1-1.7 1.7H5.5a1.7 1.7 0 0 1-1.7-1.7V6.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span th:text="#{files.title}"></span>
+      </a>
+
+      <div class="sidebar-bottom">
+        <div class="account-row">
+          <span class="avatar" th:text="${#strings.toUpperCase(#strings.substring(currentUser.email, 0, 1))}">U</span>
+          <span class="account-email" th:text="${currentUser.email}"></span>
+          <form method="post" th:action="@{/logout}">
+            <button class="icon-button logout-button" type="submit" th:title="#{auth.logout}" th:aria-label="#{auth.logout}">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M15.5 16l4-4-4-4M19 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-panel">
+      <header class="topbar">
+        <nav class="breadcrumbs" th:aria-label="#{workspace.location}">
+          <a class="breadcrumb-button"
+             th:href="${history.folderId != null} ? @{/folders/{id}(id=${history.folderId})} : @{/files}"
+             th:text="#{versions.back_to_workspace}"></a>
+          <span class="breadcrumb-separator" aria-hidden="true">/</span>
+          <span class="breadcrumb-button is-current" th:text="${history.fileName}"></span>
+        </nav>
+        <div class="topbar-right">
+          <a class="profile-nav" th:href="@{/profile}" th:text="#{profile.title}"></a>
+          <nav th:replace="~{fragments/shared :: languages(@{/files/{id}/versions(id=${history.fileId},page=${history.page},lang='pt-BR')}, @{/files/{id}/versions(id=${history.fileId},page=${history.page},lang='en')})}"></nav>
+          <form method="post" th:action="@{/logout}">
+            <button class="icon-button mobile-logout" type="submit" th:aria-label="#{auth.logout}" th:title="#{auth.logout}">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M15.5 16l4-4-4-4M19 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+        </div>
+      </header>
+
+      <div class="workspace-content versions-page">
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow" th:text="#{versions.eyebrow}"></p>
+            <h1 id="version-file-name" th:text="${history.fileName}"></h1>
+            <div class="version-summary-pills">
+              <span class="version-badge version-badge-current"
+                    th:text="#{versions.current_summary(${history.currentVersionNumber})}"></span>
+              <span class="version-badge"
+                    th:text="${history.effectiveRole == 'OWNER'} ? #{versions.role.owner} :
+                             (${history.effectiveRole == 'EDIT'} ? #{versions.role.edit} : #{versions.role.view})"></span>
+              <span class="version-badge"
+                    th:text="${history.totalVersions == 1} ? #{versions.count.single(${history.totalVersions})} : #{versions.count.plural(${history.totalVersions})}"></span>
+            </div>
+          </div>
+          <div class="page-actions">
+            <a class="button button-secondary"
+               th:href="@{/api/files/{id}/download(id=${history.fileId})}">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 4.5v10m0 0 3.5-3.5M12 14.5l-3.5-3.5M5 17v2h14v-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              <span th:text="#{versions.download_current}"></span>
+            </a>
+          </div>
+        </section>
+
+        <p class="version-status-banner" th:if="${notice}" role="status" th:text="#{${notice}}"></p>
+        <div class="version-error-banner" th:if="${formErrors}">
+          <th:block th:replace="~{fragments/shared :: formErrors}"></th:block>
+        </div>
+
+        <section id="upload-version-section" class="file-browser version-upload-card"
+                 th:if="${history.canUploadVersion}" aria-labelledby="upload-version-heading">
+          <div class="version-section-header">
+            <h2 id="upload-version-heading" th:text="#{versions.upload.heading}"></h2>
+            <p th:text="#{versions.upload.description(${history.fileName}, ${history.currentVersionNumber})}"></p>
+          </div>
+          <form id="upload-version-form" class="version-upload-form" method="post" enctype="multipart/form-data"
+                th:action="@{/files/{id}/versions(id=${history.fileId})}">
+            <input type="hidden" name="expectedEtag" th:value="${history.currentEtag}">
+            <div class="version-upload-grid">
+              <div class="version-field">
+                <label class="field-label" for="version-file-input" th:text="#{versions.upload.file_label}"></label>
+                <input id="version-file-input" name="file" type="file" required>
+              </div>
+              <div class="version-field">
+                <label class="field-label" for="version-change-message" th:text="#{versions.upload.message_label}"></label>
+                <input id="version-change-message" name="changeMessage" type="text" maxlength="1000"
+                       th:placeholder="#{versions.upload.message_placeholder}">
+              </div>
+            </div>
+            <div class="version-upload-actions">
+              <button id="upload-version-submit" class="button button-primary" type="submit"
+                      th:text="#{versions.upload.submit}"></button>
+            </div>
+          </form>
+        </section>
+
+        <section class="file-browser version-history-card" aria-labelledby="version-history-heading">
+          <div class="browser-toolbar">
+            <div class="browser-title">
+              <h2 id="version-history-heading" th:text="#{versions.title}"></h2>
+              <span class="count-pill"
+                    th:text="${history.totalVersions == 1} ? #{versions.count.single(${history.totalVersions})} : #{versions.count.plural(${history.totalVersions})}"></span>
+            </div>
+          </div>
+
+          <ol id="version-history-list" class="version-list">
+            <li class="version-entry" th:each="version : ${history.versions}"
+                th:attr="data-version-number=${version.versionNumber},data-version-id=${version.id}">
+              <div class="version-entry-main">
+                <div class="version-entry-title">
+                  <strong th:text="#{versions.item.title(${version.versionNumber})}"></strong>
+                  <span class="version-badge version-badge-current" th:if="${version.current}"
+                        th:text="#{versions.current}"></span>
+                </div>
+                <dl class="version-meta">
+                  <div>
+                    <dt th:text="${version.initialVersion} ? #{versions.created_by} : #{versions.modified_by}"></dt>
+                    <dd th:text="${version.authorDisplayName != null} ? ${version.authorDisplayName} : #{versions.author.unknown}"></dd>
+                  </div>
+                  <div>
+                    <dt th:text="#{versions.date}"></dt>
+                    <dd th:text="${version.createdAt != null ? #temporals.format(version.createdAt, #messages.msg('format.version_datetime')) + ' UTC' : '—'}"></dd>
+                  </div>
+                  <div>
+                    <dt th:text="#{versions.size}"></dt>
+                    <dd th:with="size=${version.sizeBytes}"
+                        th:text="${size < 1024 ? #numbers.formatInteger(size, 1, 'DEFAULT') + ' B' :
+                                 (size < 1048576 ? #numbers.formatDecimal(size / 1024.0, 1, 1) + ' KB' :
+                                 #numbers.formatDecimal(size / 1048576.0, 1, 1) + ' MB')}"></dd>
+                  </div>
+                  <div th:if="${version.sha256 != null}">
+                    <dt th:text="#{versions.checksum}"></dt>
+                    <dd><code class="version-sha" th:title="${version.sha256}"
+                              th:text="${#strings.substring(version.sha256, 0, 12)}"></code></dd>
+                  </div>
+                </dl>
+                <p class="version-note" th:if="${version.changeMessage != null}"
+                   th:text="${version.changeMessage}"></p>
+              </div>
+              <div class="version-entry-actions">
+                <a class="button button-secondary version-download-link"
+                   th:href="@{/files/{fileId}/versions/{versionId}/download(fileId=${history.fileId},versionId=${version.id})}"
+                   th:text="#{files.download}"></a>
+                <form class="version-restore-form" method="post"
+                      th:if="${history.canRestoreVersion and !version.current}"
+                      th:action="@{/files/{fileId}/versions/{versionId}/restore(fileId=${history.fileId},versionId=${version.id})}"
+                      th:attr="data-confirm-message=#{versions.restore.confirm(${version.versionNumber})}">
+                  <input type="hidden" name="expectedEtag" th:value="${history.currentEtag}">
+                  <button class="button button-primary version-restore-button" type="submit"
+                          th:text="#{versions.restore}"></button>
+                </form>
+              </div>
+            </li>
+          </ol>
+
+          <nav class="version-pagination" th:if="${history.totalPages > 1}"
+               th:aria-label="#{versions.pagination.label}">
+            <a class="button button-secondary" th:if="${history.page > 1}"
+               th:href="@{/files/{id}/versions(id=${history.fileId},page=${history.page - 1})}"
+               th:text="#{versions.pagination.previous}"></a>
+            <span class="version-pagination-status"
+                  th:text="#{versions.pagination.status(${history.page}, ${history.totalPages})}"></span>
+            <a class="button button-secondary" th:if="${history.page < history.totalPages}"
+               th:href="@{/files/{id}/versions(id=${history.fileId},page=${history.page + 1})}"
+               th:text="#{versions.pagination.next}"></a>
+          </nav>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>
