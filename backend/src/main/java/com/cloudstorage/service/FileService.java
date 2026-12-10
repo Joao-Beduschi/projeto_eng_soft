@@ -6,8 +6,10 @@ import com.cloudstorage.model.FileRecord;
 import com.cloudstorage.model.FileVersionRecord;
 import com.cloudstorage.model.StoredObject;
 import com.cloudstorage.repository.FileRepository;
+import com.cloudstorage.repository.FileShareRepository;
 import com.cloudstorage.repository.FileVersionRepository;
 import com.cloudstorage.repository.FolderRepository;
+import com.cloudstorage.service.FileAccessService.FileOperation;
 import com.cloudstorage.validation.NameValidator;
 import java.io.IOException;
 import java.io.InputStream;
@@ -32,6 +34,8 @@ public class FileService {
     private final FileRepository files;
     private final FileVersionRepository versions;
     private final FolderRepository folders;
+    private final FileShareRepository shares;
+    private final FileAccessService fileAccess;
     private final StorageService storage;
     private final TransactionTemplate transactions;
     private final long maxFileSize;
@@ -40,12 +44,16 @@ public class FileService {
     public FileService(FileRepository files,
                        FileVersionRepository versions,
                        FolderRepository folders,
+                       FileShareRepository shares,
+                       FileAccessService fileAccess,
                        StorageService storage,
                        TransactionTemplate transactions,
                        @Value("${app.storage.max-file-size-bytes:104857600}") long maxFileSize) {
         this.files = files;
         this.versions = versions;
         this.folders = folders;
+        this.shares = shares;
+        this.fileAccess = fileAccess;
         this.storage = storage;
         this.transactions = transactions;
         if (maxFileSize < 1) {
@@ -115,15 +123,16 @@ public class FileService {
         return files.listReady(ownerId, folderId).stream().map(FileService::toResponse).toList();
     }
 
-    public FileResponse get(UUID id, UUID ownerId) {
-        return toResponse(findReady(id, ownerId));
+    public FileResponse get(UUID id, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(id, userId, FileOperation.READ_FILE);
+        return toResponse(file, userId);
     }
 
-    public DownloadFile openDownload(UUID id, UUID ownerId) {
-        FileRecord file = findReady(id, ownerId);
+    public DownloadFile openDownload(UUID id, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(id, userId, FileOperation.READ_FILE);
         try {
             storage.verifyReadable(file.storageKey());
-            return new DownloadFile(toResponse(file), file.storageKey());
+            return new DownloadFile(toResponse(file, userId), file.storageKey());
         } catch (IOException exception) {
             log.error("Stored object is unavailable for file metadata id {}", id, exception);
             throw new ApiException(HttpStatus.INTERNAL_SERVER_ERROR, "stored_file_unavailable");
@@ -136,8 +145,13 @@ public class FileService {
         }
     }
 
-    public void delete(UUID id, UUID ownerId) {
-        FileRecord deleting = files.markDeleting(id, ownerId).orElseThrow(() -> notFound("file"));
+    public void delete(UUID id, UUID userId) {
+        FileRecord deleting = transactions.execute(status -> {
+            fileAccess.requireAccessForUpdate(id, userId, FileOperation.DELETE_FILE);
+            FileRecord marked = files.markDeleting(id, userId).orElseThrow(() -> notFound("file"));
+            shares.deleteAllForFile(id);
+            return marked;
+        });
         try {
             Set<UUID> storageKeys = new HashSet<>(versions.findStorageKeysForFile(id));
             storageKeys.add(deleting.storageKey());
@@ -155,27 +169,33 @@ public class FileService {
     }
 
     @Transactional
-    public FileResponse patch(UUID id, UUID ownerId, boolean hasName, String requestedName,
+    public FileResponse patch(UUID id, UUID userId, boolean hasName, String requestedName,
                               boolean hasFolderId, UUID folderId) {
-        findReady(id, ownerId);
         if (!hasName && !hasFolderId) {
+            fileAccess.requireAccess(id, userId, FileOperation.RENAME_FILE);
             throw new ApiException(HttpStatus.BAD_REQUEST, "empty_patch");
         }
         if (hasName) {
+            fileAccess.requireAccess(id, userId, FileOperation.RENAME_FILE);
+        }
+        if (hasFolderId) {
+            fileAccess.requireAccess(id, userId, FileOperation.MOVE_FILE);
+        }
+        if (hasName) {
             String name = NameValidator.validate(requestedName, "file");
-            if (files.renameReady(id, ownerId, name) != 1) {
+            if (files.renameReady(id, userId, name) != 1) {
                 throw notFound("file");
             }
         }
         if (hasFolderId) {
-            if (folderId != null && folders.findOwned(folderId, ownerId).isEmpty()) {
+            if (folderId != null && folders.findOwned(folderId, userId).isEmpty()) {
                 throw notFound("folder");
             }
-            if (files.moveReady(id, ownerId, folderId) != 1) {
+            if (files.moveReady(id, userId, folderId) != 1) {
                 throw notFound("file");
             }
         }
-        return get(id, ownerId);
+        return get(id, userId);
     }
 
     public static FileResponse toResponse(FileRecord file) {
@@ -183,8 +203,10 @@ public class FileService {
                 file.sha256(), file.folderId(), file.createdAt(), file.updatedAt());
     }
 
-    private FileRecord findReady(UUID id, UUID ownerId) {
-        return files.findReadyOwned(id, ownerId).orElseThrow(() -> notFound("file"));
+    public static FileResponse toResponse(FileRecord file, UUID requesterId) {
+        UUID visibleFolderId = file.ownerId().equals(requesterId) ? file.folderId() : null;
+        return new FileResponse(file.id(), file.name(), file.sizeBytes(), file.mimeType(),
+                file.sha256(), visibleFolderId, file.createdAt(), file.updatedAt());
     }
 
     private void cleanupFailedUpload(UUID id, UUID ownerId, UUID versionId,

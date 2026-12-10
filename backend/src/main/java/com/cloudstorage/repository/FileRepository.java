@@ -17,9 +17,15 @@ import org.springframework.transaction.annotation.Transactional;
 public interface FileRepository extends JpaRepository<FileEntity, UUID> {
     Optional<FileEntity> findByIdAndOwnerIdAndStatus(UUID id, UUID ownerId, String status);
 
+    Optional<FileEntity> findByIdAndStatus(UUID id, String status);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select f from FileEntity f where f.id = :id and f.ownerId = :ownerId and f.status = 'ready'")
     Optional<FileEntity> lockReadyOwned(@Param("id") UUID id, @Param("ownerId") UUID ownerId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select f from FileEntity f where f.id = :id and f.status = 'ready'")
+    Optional<FileEntity> lockReady(@Param("id") UUID id);
 
     @Query("""
             select f from FileEntity f
@@ -95,8 +101,16 @@ public interface FileRepository extends JpaRepository<FileEntity, UUID> {
         return findByIdAndOwnerIdAndStatus(id, ownerId, "ready").map(FileEntity::snapshot);
     }
 
+    default Optional<FileRecord> findReady(UUID id) {
+        return findByIdAndStatus(id, "ready").map(FileEntity::snapshot);
+    }
+
     default Optional<FileRecord> findReadyOwnedForUpdate(UUID id, UUID ownerId) {
         return lockReadyOwned(id, ownerId).map(FileEntity::snapshot);
+    }
+
+    default Optional<FileRecord> findReadyForUpdate(UUID id) {
+        return lockReady(id).map(FileEntity::snapshot);
     }
 
     default List<FileRecord> listReady(UUID ownerId, UUID folderId) {

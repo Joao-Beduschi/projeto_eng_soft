@@ -30,6 +30,14 @@ public class UserEntity extends AssignedIdEntity {
         return credentialVersion;
     }
 
+    public String email() {
+        return email;
+    }
+
+    public String displayName() {
+        return displayName;
+    }
+
     public void resetPassword(String encodedPassword) {
         passwordHash = encodedPassword;
         credentialVersion++;

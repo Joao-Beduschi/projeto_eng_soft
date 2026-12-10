@@ -274,7 +274,7 @@ Login and registration have dedicated view names and share the authentication la
 - Duplicate names are allowed within a folder. Each upload gets a separate ID.
 - Deleting a nonempty folder returns `409 Conflict`. Move operations reject direct and indirect cycles.
 - The browser UI and API use the same origin, so the normal browser interface does not need CORS. For a separately hosted frontend, set `CORS_ALLOWED_ORIGINS` to comma-separated exact origins; wildcard credentialed CORS is not enabled.
-- File revision history is supported for uploaded files. Password recovery uses configured SMTP. Sharing, public links, previews, and quotas remain outside the current implementation.
+- File revision history and user-to-user file sharing (`VIEW` and `EDIT` permissions via REST API) are supported for uploaded files. Password recovery uses configured SMTP. Sharing UI, folder sharing, public links, previews, and quotas remain outside the current implementation.
 
 ## Run the complete stack in Docker
 
@@ -495,12 +495,18 @@ All routes below, except registration, login, and CSRF retrieval, require an aut
 | GET | `/api/files/{id}` | Get file metadata |
 | GET | `/api/files/{id}/download` | Stream the current revision as an attachment |
 | GET | `/api/files/{id}/versions` | List ready revisions and return the current strong ETag |
+| GET | `/api/files/{id}/versions/compare?base=...&target=...` | Compare two eligible UTF-8 text versions (`base` → `target`, optional `context`) |
 | POST | `/api/files/{id}/versions` | Upload a revision (`If-Match`, multipart `file`, optional `changeMessage`) |
 | GET | `/api/files/{id}/versions/{versionNumber}` | Get one revision's metadata |
 | GET | `/api/files/{id}/versions/{versionNumber}/download` | Stream the exact historical revision bytes |
 | POST | `/api/files/{id}/versions/{versionNumber}/restore` | Restore a revision by creating a new current revision (`If-Match`) |
 | PATCH | `/api/files/{id}` | Rename (`name`) and/or move (`folderId`; `null` means root) |
 | DELETE | `/api/files/{id}` | Delete metadata and stored bytes |
+| POST | `/api/files/{fileId}/shares` | Share a file with a registered user (`email`, optional `permission`: `VIEW` or `EDIT`, defaults to `VIEW`) |
+| GET | `/api/files/{fileId}/shares` | List active shares for an owned file |
+| PATCH | `/api/files/{fileId}/shares/{shareId}` | Update a share permission (`VIEW` or `EDIT`, owner only) |
+| DELETE | `/api/files/{fileId}/shares/{shareId}` | Revoke a share (owner only) |
+| GET | `/api/files/shared-with-me` | List files shared with the authenticated user |
 | POST | `/api/folders` | Create folder (`name`, optional `parentId`) |
 | GET | `/api/folders?parentId=...` | List children; omit parentId for root |
 | GET | `/api/folders/{id}` | Get folder metadata |

@@ -1,12 +1,14 @@
 package com.cloudstorage;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -129,6 +131,132 @@ class FileVersionMigrationTest {
                     assertTrue(row.next());
                     assertEquals(1, row.getLong(1));
                 }
+            }
+        }
+    }
+
+    @Test
+    void migrationV5ToV6PreservesExistingViewSharesAndAllowsEdit() throws Exception {
+        try (PostgreSQLContainer db = new PostgreSQLContainer(DockerImageName.parse("postgres:16-alpine"))
+                .withDatabaseName("share_migration_test")
+                .withUsername("migration_test")
+                .withPassword("migration-test-password")) {
+            db.start();
+
+            Flyway atV5 = Flyway.configure()
+                    .dataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword())
+                    .locations("classpath:db/migration")
+                    .target(MigrationVersion.fromVersion("5"))
+                    .load();
+            atV5.migrate();
+
+            UUID ownerId = UUID.randomUUID();
+            UUID recipientA = UUID.randomUUID();
+            UUID recipientB = UUID.randomUUID();
+            UUID fileId = UUID.randomUUID();
+            UUID versionId = UUID.randomUUID();
+            UUID storageKey = UUID.randomUUID();
+            UUID viewShareId = UUID.randomUUID();
+            String hash = "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789";
+
+            try (Connection connection = DriverManager.getConnection(db.getJdbcUrl(),
+                    db.getUsername(), db.getPassword())) {
+                try (PreparedStatement user = connection.prepareStatement(
+                        "INSERT INTO users (id, email, password_hash) VALUES (?, ?, ?)")) {
+                    for (Object[] entry : new Object[][] {
+                            {ownerId, "owner-v5@example.com"},
+                            {recipientA, "viewer-v5@example.com"},
+                            {recipientB, "editor-v6@example.com"}}) {
+                        user.setObject(1, entry[0]);
+                        user.setString(2, (String) entry[1]);
+                        user.setString(3, "test-hash");
+                        user.executeUpdate();
+                    }
+                }
+                try (PreparedStatement file = connection.prepareStatement("""
+                        INSERT INTO files (id, owner_id, name, storage_key, size_bytes, mime_type, sha256, status)
+                        VALUES (?, ?, 'doc.txt', ?, 5, 'text/plain', ?, 'pending')
+                        """);
+                     PreparedStatement version = connection.prepareStatement("""
+                        INSERT INTO file_versions (id, file_id, version_number, uploader_user_id, storage_key,
+                                                   size_bytes, sha256, status)
+                        VALUES (?, ?, 1, ?, ?, 5, ?, 'ready')
+                        """);
+                     PreparedStatement markReady = connection.prepareStatement(
+                             "UPDATE files SET status = 'ready', current_version_id = ? WHERE id = ?");
+                     PreparedStatement insertView = connection.prepareStatement(
+                             "INSERT INTO file_shares (id, file_id, recipient_user_id, permission) VALUES (?, ?, ?, 'VIEW')")) {
+                    file.setObject(1, fileId);
+                    file.setObject(2, ownerId);
+                    file.setObject(3, storageKey);
+                    file.setString(4, hash);
+                    file.executeUpdate();
+
+                    version.setObject(1, versionId);
+                    version.setObject(2, fileId);
+                    version.setObject(3, ownerId);
+                    version.setObject(4, storageKey);
+                    version.setString(5, hash);
+                    version.executeUpdate();
+
+                    markReady.setObject(1, versionId);
+                    markReady.setObject(2, fileId);
+                    markReady.executeUpdate();
+
+                    insertView.setObject(1, viewShareId);
+                    insertView.setObject(2, fileId);
+                    insertView.setObject(3, recipientA);
+                    insertView.executeUpdate();
+                }
+
+                // At V5, EDIT permission must still be rejected by valid_share_permission.
+                assertThrows(SQLException.class, () -> {
+                    try (PreparedStatement insertEditAtV5 = connection.prepareStatement(
+                            "INSERT INTO file_shares (id, file_id, recipient_user_id, permission) VALUES (?, ?, ?, 'EDIT')")) {
+                        insertEditAtV5.setObject(1, UUID.randomUUID());
+                        insertEditAtV5.setObject(2, fileId);
+                        insertEditAtV5.setObject(3, recipientB);
+                        insertEditAtV5.executeUpdate();
+                    }
+                });
+            }
+
+            // Migrate to V6.
+            Flyway latest = Flyway.configure()
+                    .dataSource(db.getJdbcUrl(), db.getUsername(), db.getPassword())
+                    .locations("classpath:db/migration")
+                    .load();
+            latest.migrate();
+
+            try (Connection connection = DriverManager.getConnection(db.getJdbcUrl(),
+                    db.getUsername(), db.getPassword())) {
+                // Existing VIEW share must remain VIEW (never automatically upgraded).
+                try (PreparedStatement checkView = connection.prepareStatement(
+                        "SELECT permission FROM file_shares WHERE id = ?")) {
+                    checkView.setObject(1, viewShareId);
+                    try (ResultSet row = checkView.executeQuery()) {
+                        assertTrue(row.next());
+                        assertEquals("VIEW", row.getString(1));
+                    }
+                }
+                // EDIT share is now permitted.
+                try (PreparedStatement insertEdit = connection.prepareStatement(
+                        "INSERT INTO file_shares (id, file_id, recipient_user_id, permission) VALUES (?, ?, ?, 'EDIT')")) {
+                    insertEdit.setObject(1, UUID.randomUUID());
+                    insertEdit.setObject(2, fileId);
+                    insertEdit.setObject(3, recipientB);
+                    assertEquals(1, insertEdit.executeUpdate());
+                }
+                // Arbitrary unsupported permissions remain rejected.
+                assertThrows(SQLException.class, () -> {
+                    try (PreparedStatement insertInvalid = connection.prepareStatement(
+                            "INSERT INTO file_shares (id, file_id, recipient_user_id, permission) VALUES (?, ?, ?, 'ADMIN')")) {
+                        insertInvalid.setObject(1, UUID.randomUUID());
+                        insertInvalid.setObject(2, fileId);
+                        insertInvalid.setObject(3, UUID.randomUUID());
+                        insertInvalid.executeUpdate();
+                    }
+                });
             }
         }
     }
