@@ -48,8 +48,9 @@ public class LocaleConfig implements WebMvcConfigurer {
         languageSwitch.setIgnoreInvalidLocale(true);
         registry.addInterceptor(languageSwitch)
                 .addPathPatterns("/", "/login", "/register", "/files", "/folders/{folderId}",
-                        "/files/{fileId}/versions", "/forgot-password", "/reset-password",
-                        "/profile", "/profile/email/confirm");
+                        "/files/{fileId}/versions", "/files/{fileId}/versions/compare", "/forgot-password", "/reset-password",
+                        "/profile", "/profile/email/confirm", "/shared-with-me", "/shared-by-me",
+                        "/files/{fileId}/sharing", "/files/{fileId}/sharing/{shareId}/revoke");
     }
 
     private static Locale supportedLocale(String value) {

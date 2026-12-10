@@ -18,6 +18,7 @@
         <span th:text="#{files.title}"></span>
       </a>
 
+      <th:block th:replace="~{fragments/sharing :: links('')}"></th:block>
       <div class="sidebar-section-label" th:text="#{workspace.section}"></div>
       <div class="sidebar-note">
         <span class="sidebar-note-icon">✦</span>
@@ -66,6 +67,9 @@
       </header>
 
       <div id="drop-area" class="workspace-content">
+        <nav class="sharing-mobile-nav" th:aria-label="#{workspace.section}">
+          <th:block th:replace="~{fragments/sharing :: links('')}"></th:block>
+        </nav>
         <section class="page-heading">
           <div>
             <p class="eyebrow" id="page-eyebrow" th:text="${currentFolder == null} ? #{workspace.root_eyebrow} : #{workspace.folder_eyebrow}"></p>
@@ -194,6 +198,10 @@
                           <a class="tiny-action" th:href="@{/files/{id}/versions(id=${file.id})}"
                              th:aria-label="#{versions.open_named(${file.name})}" th:title="#{versions.title}">
                             <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M12 7v5l3 2M4.5 12a7.5 7.5 0 1 0 2.2-5.3L4.5 9M4.5 4.5V9H9" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                          </a>
+                          <a class="tiny-action" th:href="@{/files/{id}/sharing(id=${file.id})}"
+                             th:aria-label="#{sharing.open_named(${file.name})}" th:title="#{sharing.manage}">
+                            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="m8 11 8-5m-8 7 8 5M9 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm12-7a3 3 0 1 1-6 0 3 3 0 0 1 6 0Zm0 14a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" stroke="currentColor" stroke-width="1.6"/></svg>
                           </a>
                           <button class="tiny-action" type="button" data-file-action="rename" th:aria-label="#{button.rename_named(${file.name})}" th:title="#{button.rename}">
                             <svg viewBox="0 0 24 24" fill="none"><path d="m14.2 5.2 4.6 4.6M4.8 19.2l4.2-.9L19 8.3a2 2 0 0 0-2.8-2.8l-10 10-.9 3.7Z" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>

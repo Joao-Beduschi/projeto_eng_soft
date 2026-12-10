@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/shared :: head(#{sharing.manage}, false, false)}"></head>
+<body>
+  <div class="app-shell">
+    <aside th:replace="~{fragments/version-navigation :: versionSidebar('')}"></aside>
+    <main class="main-panel">
+      <header class="topbar sharing-topbar">
+        <nav class="breadcrumbs" th:aria-label="#{workspace.location}">
+          <a class="breadcrumb-button" th:href="${file.folderId != null} ? @{/folders/{id}(id=${file.folderId})} : @{/files}"
+             th:text="#{versions.back_to_workspace}"></a>
+          <a class="breadcrumb-button" th:href="@{/files/{id}/versions(id=${file.id})}" th:text="#{versions.title}"></a>
+        </nav>
+        <th:block th:if="${confirmation == null}">
+          <nav th:replace="~{fragments/shared :: languages(@{/files/{id}/sharing(id=${file.id},lang='pt-BR')}, @{/files/{id}/sharing(id=${file.id},lang='en')})}"></nav>
+        </th:block>
+        <th:block th:if="${confirmation != null}">
+          <nav th:replace="~{fragments/shared :: languages(@{/files/{id}/sharing/{share}/revoke(id=${file.id},share=${confirmation.id},lang='pt-BR')}, @{/files/{id}/sharing/{share}/revoke(id=${file.id},share=${confirmation.id},lang='en')})}"></nav>
+        </th:block>
+      </header>
+      <div class="workspace-content versions-page sharing-page">
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow" th:text="#{sharing.manage}"></p>
+            <h1 th:text="${file.name}"></h1>
+          </div>
+        </section>
+        <section class="file-browser sharing-card" th:if="${confirmation != null}">
+          <h2 th:text="#{sharing.remove}"></h2>
+          <p th:text="#{sharing.confirm(${confirmation.recipientEmail},${file.name})}"></p>
+          <p th:text="#{sharing.copies}"></p>
+          <form class="sharing-actions" method="post"
+                th:action="@{/files/{id}/sharing/{share}/revoke(id=${file.id},share=${confirmation.id})}">
+            <a class="button button-secondary" th:href="@{/files/{id}/sharing(id=${file.id})}" th:text="#{button.cancel}"></a>
+            <button class="button button-danger" type="submit" th:text="#{sharing.remove}"></button>
+          </form>
+        </section>
+        <th:block th:if="${confirmation == null}">
+          <p class="version-status-banner" th:if="${notice}" role="status" th:text="#{${notice}}"></p>
+          <section class="file-browser sharing-card">
+            <h2 th:text="#{sharing.grant}"></h2>
+            <div class="version-error-banner" th:if="${formErrors}">
+              <th:block th:replace="~{fragments/shared :: formErrors}"></th:block>
+            </div>
+            <form class="sharing-grant" method="post" th:action="@{/files/{id}/sharing(id=${file.id})}">
+              <label>
+                <span class="field-label" th:text="#{sharing.recipient}"></span>
+                <input type="email" name="email" required maxlength="320" autocomplete="off" th:value="${recipientEmail}">
+              </label>
+              <label>
+                <span class="field-label" th:text="#{sharing.permission}"></span>
+                <select th:replace="~{fragments/sharing :: permissionSelect(${selectedPermission})}"></select>
+              </label>
+              <button type="submit" class="button button-primary" th:text="#{sharing.grant}"></button>
+            </form>
+            <dl class="sharing-permission-guide">
+              <div><dt th:text="#{sharing.role.VIEW}"></dt><dd th:text="#{sharing.view_description}"></dd></div>
+              <div><dt th:text="#{sharing.role.EDIT}"></dt><dd th:text="#{sharing.edit_description}"></dd></div>
+            </dl>
+          </section>
+          <section class="file-browser sharing-card">
+            <h2 th:text="#{sharing.people}"></h2>
+            <ul class="sharing-list">
+              <li class="sharing-row">
+                <strong th:text="${currentUser.email}"></strong>
+                <span class="version-badge version-badge-current" th:text="#{versions.role.owner}"></span>
+              </li>
+              <li class="sharing-row" th:each="recipient : ${recipients}">
+                <div>
+                  <strong th:text="${recipient.recipientDisplayName ?: recipient.recipientEmail}"></strong>
+                  <div th:if="${recipient.recipientDisplayName}" th:text="${recipient.recipientEmail}"></div>
+                  <div class="sharing-detail">
+                    <span th:text="#{sharing.since}"></span>
+                    <time th:replace="~{fragments/sharing :: timestamp(${recipient.createdAt})}"></time>
+                  </div>
+                  <span th:replace="~{fragments/sharing :: badge(${recipient.permission})}"></span>
+                </div>
+                <div class="sharing-actions">
+                  <form class="sharing-actions" method="post"
+                        th:action="@{/files/{id}/sharing/{share}/permission(id=${file.id},share=${recipient.id})}">
+                    <label><span class="field-label" th:text="#{sharing.permission}"></span>
+                      <select th:replace="~{fragments/sharing :: permissionSelect(${recipient.permission.name()})}"></select>
+                    </label>
+                    <button type="submit" class="button button-secondary" th:text="#{sharing.change}"></button>
+                  </form>
+                  <a class="button button-secondary"
+                     th:href="@{/files/{id}/sharing/{share}/revoke(id=${file.id},share=${recipient.id})}"
+                     th:text="#{sharing.remove}"></a>
+                </div>
+              </li>
+            </ul>
+            <p th:if="${recipients.isEmpty()}" th:text="#{sharing.private}"></p>
+          </section>
+        </th:block>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

@@ -111,6 +111,14 @@ Registered users can now share individual files with other registered accounts u
 
 Authorized users can inspect and manage file revision history directly in the browser via server-rendered Thymeleaf views (`/files/{fileId}/versions`, `/files/{fileId}/versions/{versionId}/download`, `/files/{fileId}/versions/{versionId}/restore`), integrated with workspace file rows, paginated newest-first history, permission-aware controls (`OWNER`/`EDIT`/`VIEW`), CSRF protection, `pt-BR`/`en` localization, and live headless Chrome verification. The backend comparison engine (`FileComparisonService`, `MyersLineDiff`, `TextVersionDecoder`) exposes read-only `GET /api/files/{id}/versions/compare?base={baseVersionId}&target={targetVersionId}` using a deterministic, complexity-bounded Myers O(ND) line diff with strict UTF-8 decoding, disguised-binary rejection, configurable resource ceilings, hunk context grouping, and `Cache-Control: private, no-store`. Reports: [Task 10 report](docs/task-reports/TASK_10_VERSION_HISTORY_UI_REPORT.md) · [Task 11 report](docs/task-reports/TASK_11_FILE_COMPARISON_ENGINE_REPORT.md).
 
+## 0.18 Task 12 — Unified and side-by-side diff visualization
+
+The version history links to a private Spring MVC comparison page. A standard GET form selects stable version UUIDs, and Thymeleaf renders metadata, statistics and unified or split hunks from the existing comparison service. Owners and VIEW/EDIT recipients can compare permitted versions. Comparison is read-only, adds no migrations, and works with JavaScript disabled. [Implementation and verification report](docs/task-reports/TASK_12_DIFF_VISUALIZATION_REPORT.md).
+
+## 0.19 Task 13 — Sharing management interface
+
+Owners manage registered-account grants through private Thymeleaf forms. **Shared by me** lists owned files with active grants and **Shared with me** links incoming grants to current downloads, version history and text comparisons. Editors can append and restore revisions on the original file. Stable file and account identities preserve grants across renames, moves, email changes and restoration. The feature uses the existing authorization and persistence model. Task 14 integration and security audit remains pending. [Task 13 implementation and verification report](docs/task-reports/TASK_13_SHARING_MANAGEMENT_UI_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |

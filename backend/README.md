@@ -274,7 +274,7 @@ Login and registration have dedicated view names and share the authentication la
 - Duplicate names are allowed within a folder. Each upload gets a separate ID.
 - Deleting a nonempty folder returns `409 Conflict`. Move operations reject direct and indirect cycles.
 - The browser UI and API use the same origin, so the normal browser interface does not need CORS. For a separately hosted frontend, set `CORS_ALLOWED_ORIGINS` to comma-separated exact origins; wildcard credentialed CORS is not enabled.
-- File revision history and user-to-user file sharing (`VIEW` and `EDIT` permissions via REST API) are supported for uploaded files. Password recovery uses configured SMTP. Sharing UI, folder sharing, public links, previews, and quotas remain outside the current implementation.
+- File revision history and user-to-user file sharing support `VIEW` and `EDIT` through both the browser and the REST API. Password recovery uses configured SMTP. Folder sharing, public links, previews, and quotas remain outside the current implementation.
 
 ## Run the complete stack in Docker
 
@@ -559,7 +559,7 @@ curl -b cookies.txt -c cookies.txt -H 'X-CSRF-TOKEN: <token>' -H 'If-Match: "4ea
 
 The `201 Created` response contains the new revision metadata and its ETag. A missing `If-Match` returns `428 Precondition Required`; malformed tags return `400`; a tag for an older current revision returns `412 Precondition Failed`. A simultaneous request that reserves the same next revision number while another upload is in progress returns `409 Conflict`. Clients should fetch history again after either response and retry only after reviewing the new current ETag.
 
-`GET /api/files/{id}/versions/{versionNumber}` returns metadata; adding `/download` streams that exact version as an attachment. `POST /api/files/{id}/versions/{versionNumber}/restore` accepts an optional JSON body such as `{"changeMessage":"Restore before cleanup"}` and requires the current `If-Match`. Restore copies the selected old bytes to a fresh storage key and creates the next version number; it does not move the current pointer backward. Missing or other-user file IDs and versions return `404`. Every version endpoint uses the same authenticated owner check as the existing file endpoints, and POST requests require CSRF.
+`GET /api/files/{id}/versions/{versionNumber}` returns metadata; adding `/download` streams that exact version as an attachment. `POST /api/files/{id}/versions/{versionNumber}/restore` accepts an optional JSON body such as `{"changeMessage":"Restore before cleanup"}` and requires the current `If-Match`. Restore copies the selected old bytes to a fresh storage key and creates the next version number; it does not move the current pointer backward. Missing or inaccessible file IDs and versions return `404`. Owners and VIEW/EDIT recipients can read authorized revisions. Owners and EDIT recipients can upload and restore revisions, and POST requests require CSRF.
 
 `DELETE /api/files/{id}` retains the existing whole-file deletion behavior: it removes the logical file and all of its stored revisions. A successful revision upload or restore does not remove any earlier revision.
 
@@ -577,3 +577,33 @@ Flyway does not automatically roll back applied SQL migrations. For an applicati
 - Deletion first changes metadata to `deleting`; failed disk cleanup is retried during startup reconciliation.
 - Folder moves serialize per owner and check descendants recursively to reject cycles.
 - `server.forward-headers-strategy=framework` enables forwarded-header handling. The repository leaves `cloudflared`, the Cloudflare Access policy, and Access token validation to deployment. Targeted rate limiting applies to password recovery. General request rate limiting, persistent session storage, quotas, and cloud object storage remain pending.
+
+## Browser version comparison
+
+Open **Compare versions** from the file’s history page. The browser route is
+`GET /files/{fileId}/versions/compare`. With no selection, the form defaults to the two newest ready revisions, or to the sole revision on both sides. Submit `base` and `target` as version UUIDs. The comparison is directional, from base to target. Use `view=unified` (default) or `view=split`. The language links preserve submitted selections and mode. Brazilian Portuguese and English use the existing locale resolver.
+
+Unified displays both line numbers in edit order. Split aligns unchanged context and pairs removals and additions by position within each change block, filling unmatched cells with blanks. This pairing makes no claim about semantic equivalence. Addition and deletion totals cover the comparison. The tables show hunks and nearby context. Scroll within the diff area for long lines or narrow screens. Identical content and line-ending-only changes have separate messages.
+
+The existing Task 11 engine compares allowlisted UTF-8 text and source files, including an optional BOM. It validates the bytes as well as the filename. PDF, images, archives, Office documents and executables are outside the supported formats. Invalid UTF-8 and binary controls are rejected. The default per-version limits are 1 MiB, 20,000 lines and 16,384 characters per line. Limits also include edit distance 2,000, 10,000 output lines, context 3 (REST maximum 20), and eight concurrent comparisons. Oversized or complex comparisons return a localized error with authorized download links. Output that exceeds the limit is rejected in full.
+
+Spring MVC delegates directly to the Task 11 comparison service. Thymeleaf escapes content and renders the initial HTML, including mode controls and diff rows. The comparison works with JavaScript disabled. Private results use `Cache-Control: private, no-store`. Owners and VIEW/EDIT recipients may compare ready revisions. Every request checks current access, and both versions must belong to the requested file. Cross-file, missing and inaccessible revisions receive the existing 404 response. The JSON endpoint `GET /api/files/{id}/versions/compare` keeps its existing parameters, response and status codes. Comparisons leave history, permissions and stored bytes untouched. [Task 11 engine details](../docs/task-reports/TASK_11_FILE_COMPARISON_ENGINE_REPORT.md) · [Task 12 report](../docs/task-reports/TASK_12_DIFF_VISUALIZATION_REPORT.md).
+
+## Sharing management in the browser
+
+From **My files** or an owned file’s history, open **Manage access**. Enter the complete email of an existing account and choose Viewer or Editor. Viewer is the default. The owner can inspect grants and save permission changes, or open the removal confirmation and submit it. **Shared by me** lists active shared files with recipient counts. **Shared with me** displays the owners, current permissions, timestamps, sizes, download links and history links for incoming grants. Both lists are paged.
+
+| Browser route | Behavior |
+|---|---|
+| GET `/files/{fileId}/sharing` | Owner management page |
+| POST `/files/{fileId}/sharing` | Grant access by email with `VIEW` or `EDIT` |
+| POST `/files/{fileId}/sharing/{shareId}/permission` | Update a grant scoped to the file |
+| GET / POST `/files/{fileId}/sharing/{shareId}/revoke` | Render confirmation / revoke access |
+| GET `/shared-with-me?page=1` | Received files |
+| GET `/shared-by-me?page=1` | Owned files with active grants |
+
+All forms use the existing CSRF mechanism and successful mutations redirect to the same file’s management page. Pages are private, rendered in Thymeleaf and usable without JavaScript. English and Brazilian Portuguese use the application language switch. Account lookup is limited to full email addresses during authenticated owner grants. The service rejects self-sharing and active duplicates.
+
+VIEW and EDIT recipients can download current and historical versions, and use unified and split comparison. EDIT also authorizes appending or restoring versions, attributed to the signed-in editor. File ownership, rename, move, delete and sharing administration remain owner operations. Each grant references the existing file UUID and account UUID. Renaming, moving, and changing an account’s email preserve access. Revocation applies to future server requests. It cannot erase previously downloaded copies.
+
+Existing `/api/files/{id}/shares` and `/api/files/shared-with-me` contracts remain available. The browser and APIs share the same application service, JPA repositories, and authorization checks. Task 13 adds no Flyway migrations and creates no storage copies. Existing backups include the grants with the database and the revisions with the storage snapshot. [Task 13 implementation and restore verification](../docs/task-reports/TASK_13_SHARING_MANAGEMENT_UI_REPORT.md).

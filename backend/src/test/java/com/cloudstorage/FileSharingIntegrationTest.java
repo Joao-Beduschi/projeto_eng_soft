@@ -754,6 +754,171 @@ class FileSharingIntegrationTest {
         return output.toByteArray();
     }
 
+    @Test
+    void mvcSharingRendersAndManagesExistingGrantsWithCsrfAndNoCrossFileAccess() throws Exception {
+        UserAccount owner = register("mvc-owner@example.test");
+        UserAccount viewer = register("mvc-viewer@example.test");
+        UserAccount editor = register("mvc-editor@example.test");
+        UserAccount unrelated = register("mvc-unrelated@example.test");
+        userProfileService.updateDisplayName(principal(viewer), new UpdateProfileRequest("<img src=x onerror=alert(1)>"));
+        var ownerHttp = loginClient(owner.email());
+        var viewerHttp = loginClient(viewer.email());
+        var editorHttp = loginClient(editor.email());
+        var unrelatedHttp = loginClient(unrelated.email());
+        var file = fileService.upload(owner.id(), null, new MockMultipartFile("file", "shared.txt", "text/plain", new byte[] {1}));
+        var second = fileService.upload(owner.id(), null, new MockMultipartFile("file", "other.txt", "text/plain", new byte[] {2}));
+        var keys = storageService.listStoredKeys();
+        String sharing = "/files/" + file.id() + "/sharing";
+        String grantForm = "email=mvc-viewer%40example.test";
+        assertEquals(403, form(ownerHttp, sharing, grantForm, false).statusCode());
+        assertEquals(400, form(ownerHttp, sharing, "email=invalid&permission=EDIT", true).statusCode());
+        assertEquals(400, form(ownerHttp, sharing, grantForm + "&permission=OWNER", true).statusCode());
+        assertEquals(400, form(ownerHttp, sharing, "email=mvc-owner%40example.test", true).statusCode());
+        assertEquals(404, form(ownerHttp, sharing, "email=missing%40example.test", true).statusCode());
+        var grant = form(ownerHttp, sharing, grantForm + "&returnUrl=https://example.test", true);
+        assertEquals(302, grant.statusCode());
+        assertEquals(URI.create(baseUrl() + sharing),
+                URI.create(baseUrl()).resolve(grant.headers().firstValue("Location").orElseThrow()));
+        assertEquals(409, form(ownerHttp, sharing, grantForm, true).statusCode());
+
+        var viewGrant = fileSharingService.listFileShares(file.id(), owner.id()).getFirst();
+        assertEquals(SharePermission.VIEW, viewGrant.permission());
+        fileSharingService.shareFile(file.id(), editor.email(), SharePermission.EDIT, owner.id());
+        var otherGrant = fileSharingService.shareFile(second.id(), viewer.email(), owner.id());
+        var sharesApi = getSharingPage(ownerHttp, "/api/files/" + file.id() + "/shares");
+        assertEquals(200, sharesApi.statusCode());
+        assertTrue(sharesApi.body().contains(viewGrant.id().toString()));
+
+        var screen = getSharingPage(ownerHttp, sharing + "?lang=en");
+        assertEquals(200, screen.statusCode(), screen.body());
+        assertEquals("private, no-store", screen.headers().firstValue("Cache-Control").orElseThrow());
+        assertTrue(screen.body().contains("People with access"));
+        assertTrue(screen.body().contains("mvc-editor@example.test"));
+        assertTrue(screen.body().contains("&lt;img src=x onerror=alert(1)&gt;"));
+        assertFalse(screen.body().contains("<img src=x"));
+        assertTrue(screen.body().contains("name=\"_csrf\""));
+        assertTrue(getSharingPage(ownerHttp, "/shared-by-me?lang=en").body().contains("Recipients: 2"));
+        assertTrue(getSharingPage(viewerHttp, "/shared-with-me?lang=pt-BR").body().contains("Leitor"));
+        assertTrue(getSharingPage(editorHttp, "/shared-with-me?lang=en").body().contains("Editor"));
+        assertFalse(getSharingPage(editorHttp, "/shared-with-me").body().contains(sharing));
+        assertFalse(getSharingPage(unrelatedHttp, "/shared-with-me?lang=en").body().contains("shared.txt"));
+        assertEquals(403, getSharingPage(editorHttp, sharing).statusCode());
+        assertEquals(404, getSharingPage(unrelatedHttp, sharing).statusCode());
+
+        String item = sharing + "/" + viewGrant.id();
+        assertEquals(404, form(ownerHttp, sharing + "/" + otherGrant.id() + "/permission", "permission=EDIT", true).statusCode());
+        assertEquals(404, getSharingPage(ownerHttp, sharing + "/" + otherGrant.id() + "/revoke").statusCode());
+        assertEquals(403, form(editorHttp, item + "/permission", "permission=EDIT", true).statusCode());
+        assertEquals(403, form(viewerHttp, item + "/revoke", "", true).statusCode());
+        assertEquals(403, form(editorHttp, sharing, "email=mvc-unrelated%40example.test", true).statusCode());
+        assertEquals(302, form(ownerHttp, item + "/permission", "permission=EDIT", true).statusCode());
+        assertEquals(SharePermission.EDIT, fileSharingService.listFileShares(file.id(), owner.id()).stream()
+                .filter(entry -> entry.id().equals(viewGrant.id())).findFirst().orElseThrow().permission());
+        assertEquals(302, form(ownerHttp, item + "/permission", "permission=VIEW", true).statusCode());
+        assertEquals(200, getSharingPage(ownerHttp, item + "/revoke").statusCode());
+        assertTrue(getSharingPage(viewerHttp, "/shared-with-me").body().contains("shared.txt"));
+        assertEquals(302, form(ownerHttp, item + "/revoke", "", true).statusCode());
+        assertEquals(404, getSharingPage(ownerHttp, item + "/revoke").statusCode());
+        assertEquals(404, getSharingPage(viewerHttp, "/files/" + file.id() + "/versions").statusCode());
+        assertFalse(getSharingPage(viewerHttp, "/shared-with-me").body().contains("shared.txt"));
+        assertTrue(getSharingPage(editorHttp, "/shared-with-me").body().contains("shared.txt"));
+        assertEquals(keys, storageService.listStoredKeys());
+        fileService.delete(file.id(), owner.id());
+        assertEquals(404, getSharingPage(ownerHttp, sharing).statusCode());
+        assertFalse(getSharingPage(editorHttp, "/shared-with-me").body().contains("shared.txt"));
+    }
+
+    @Test
+    void simultaneousPermissionChangesAndRestoresPreserveGrantAndRevisionIdentity() throws Exception {
+        var owner = register("restore-owner@example.test");
+        var firstEditor = register("restore-first@example.test");
+        var secondEditor = register("restore-second@example.test");
+        byte[] original = "original revision".getBytes(StandardCharsets.UTF_8);
+        var file = fileService.upload(owner.id(), null, new MockMultipartFile("file", "draft.txt", "text/plain", original));
+        var firstGrant = fileSharingService.shareFile(file.id(), firstEditor.email(), SharePermission.EDIT, owner.id());
+        fileSharingService.shareFile(file.id(), secondEditor.email(), SharePermission.EDIT, owner.id());
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var view = workers.submit(() -> fileSharingService.updateSharePermission(
+                    file.id(), firstGrant.id(), SharePermission.VIEW, owner.id()));
+            var edit = workers.submit(() -> fileSharingService.updateSharePermission(
+                    file.id(), firstGrant.id(), SharePermission.EDIT, owner.id()));
+            assertEquals(firstGrant.id(), view.get(10, TimeUnit.SECONDS).id());
+            assertEquals(firstGrant.id(), edit.get(10, TimeUnit.SECONDS).id());
+            assertEquals(2, fileSharingService.listFileShares(file.id(), owner.id()).size());
+            fileSharingService.updateSharePermission(file.id(), firstGrant.id(), SharePermission.EDIT, owner.id());
+
+            String etag = FileVersionService.etag(file.id(), 1);
+            var start = new CountDownLatch(1);
+            var a = workers.submit(() -> {
+                start.await();
+                return statusOf(() -> fileVersionService.restore(file.id(), 1, firstEditor.id(), etag, null));
+            });
+            var b = workers.submit(() -> {
+                start.await();
+                return statusOf(() -> fileVersionService.restore(file.id(), 1, secondEditor.id(), etag, null));
+            });
+            start.countDown();
+            int aStatus = a.get(10, TimeUnit.SECONDS);
+            int bStatus = b.get(10, TimeUnit.SECONDS);
+            assertTrue((aStatus == 200 && (bStatus == 409 || bStatus == 412))
+                    || (bStatus == 200 && (aStatus == 409 || aStatus == 412)));
+            var history = fileVersionService.list(file.id(), owner.id());
+            assertEquals(2, history.currentVersionNumber());
+            assertEquals(2, history.versions().size());
+            assertEquals(aStatus == 200 ? firstEditor.id() : secondEditor.id(), history.versions().getLast().uploaderUserId());
+            assertArrayEquals(original, downloadVersion(file.id(), 1, owner.id()));
+            assertArrayEquals(original, downloadVersion(file.id(), 2, owner.id()));
+            assertEquals(2, storageService.listStoredKeys().size());
+        }
+    }
+
+    @Test
+    void sharedWorkspacesPageByAuthenticatedOwnerAndRecipient() throws Exception {
+        var owner = register("page-owner@example.test");
+        var recipient = register("page-recipient@example.test");
+        var other = register("page-other@example.test");
+        for (int index = 1; index <= 21; index++) {
+            String name = "fixture-" + index + ".txt";
+            var file = fileService.upload(owner.id(), null,
+                    new MockMultipartFile("file", name, "text/plain", new byte[] {1}));
+            fileSharingService.shareFile(file.id(), recipient.email(), owner.id());
+        }
+        fileService.upload(owner.id(), null,
+                new MockMultipartFile("file", "private.txt", "text/plain", new byte[] {1}));
+        var ownerHttp = loginClient(owner.email());
+        var recipientHttp = loginClient(recipient.email());
+        var otherHttp = loginClient(other.email());
+        for (String route : List.of("/shared-by-me", "/shared-with-me")) {
+            var client = route.endsWith("by-me") ? ownerHttp : recipientHttp;
+            var first = getSharingPage(client, route + "?lang=en");
+            assertEquals(200, first.statusCode(), first.body());
+            assertTrue(first.body().contains("Page 1 of 2"));
+            assertTrue(first.body().contains("fixture-21.txt"));
+            assertFalse(first.body().contains("fixture-1.txt"));
+            assertFalse(first.body().contains("private.txt"));
+            var last = getSharingPage(client, route + "?page=999");
+            assertEquals(200, last.statusCode(), last.body());
+            assertTrue(last.body().contains("Page 2 of 2"));
+            assertTrue(last.body().contains("fixture-1.txt"));
+            assertFalse(last.body().contains("fixture-21.txt"));
+            assertFalse(getSharingPage(otherHttp, route).body().contains("fixture-1.txt"));
+        }
+    }
+
+    private HttpResponse<String> getSharingPage(AuthenticatedHttpClient client, String path) throws Exception {
+        return send(client.client(), request(path, "GET", null, null));
+    }
+
+    private HttpResponse<String> form(AuthenticatedHttpClient client, String path, String body, boolean includeCsrf)
+            throws Exception {
+        var request = HttpRequest.newBuilder(URI.create(baseUrl() + path))
+                .header("Content-Type", "application/x-www-form-urlencoded");
+        if (includeCsrf) {
+            request.header("X-CSRF-TOKEN", client.csrfToken());
+        }
+        return send(client.client(), request.POST(HttpRequest.BodyPublishers.ofString(body)).build());
+    }
+
     private AuthenticatedHttpClient loginClient(String email) throws Exception {
         CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();

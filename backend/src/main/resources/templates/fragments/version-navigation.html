@@ -1,0 +1,29 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+    <aside class="sidebar" th:fragment="versionSidebar(active)">
+      <a class="brand sidebar-brand" th:href="@{/}" th:aria-label="#{app.home}">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 40 40" fill="none"><path d="M12.6 29.2h15.2a7.3 7.3 0 0 0 .5-14.6 9 9 0 0 0-17.2 1.6 6.6 6.6 0 0 0 1.5 13Z" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/><path d="m15.7 21.9 4.2-4.2 4.3 4.2M20 18v9" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </span>
+        <span>Cloudspace</span>
+      </a>
+
+      <a class="side-link" th:href="@{/files}">
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3.8 6.5A1.7 1.7 0 0 1 5.5 4.8h4l1.8 1.8h7.2a1.7 1.7 0 0 1 1.7 1.7v9.9a1.7 1.7 0 0 1-1.7 1.7H5.5a1.7 1.7 0 0 1-1.7-1.7V6.5Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
+        <span th:text="#{files.title}"></span>
+      </a>
+
+      <th:block th:replace="~{fragments/sharing :: links(${active})}"></th:block>
+      <div class="sidebar-bottom">
+        <div class="account-row">
+          <span class="avatar" th:text="${#strings.toUpperCase(#strings.substring(currentUser.email, 0, 1))}">U</span>
+          <span class="account-email" th:text="${currentUser.email}"></span>
+          <form method="post" th:action="@{/logout}">
+            <button class="icon-button logout-button" type="submit" th:title="#{auth.logout}" th:aria-label="#{auth.logout}">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M10 5H6.5A1.5 1.5 0 0 0 5 6.5v11A1.5 1.5 0 0 0 6.5 19H10M15.5 16l4-4-4-4M19 12H9" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            </button>
+          </form>
+        </div>
+      </div>
+    </aside>
+</html>

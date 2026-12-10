@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head th:replace="~{fragments/shared :: head(#{${sent ? 'sharing.sent' : 'sharing.received'}}, false, false)}"></head>
+<body>
+  <div class="app-shell" th:with="path=${sent ? '/shared-by-me' : '/shared-with-me'}">
+    <aside th:replace="~{fragments/version-navigation :: versionSidebar(${sent ? 'sent' : 'received'})}"></aside>
+    <main class="main-panel">
+      <header class="topbar sharing-topbar">
+        <nav class="breadcrumbs" th:aria-label="#{workspace.location}">
+          <a class="breadcrumb-button" th:href="@{/files}" th:text="#{files.title}"></a>
+        </nav>
+        <nav th:replace="~{fragments/shared :: languages(@{${path}(page=${page.number + 1},lang='pt-BR')}, @{${path}(page=${page.number + 1},lang='en')})}"></nav>
+      </header>
+      <div class="workspace-content versions-page sharing-page">
+        <nav class="sharing-mobile-nav" th:aria-label="#{workspace.section}">
+          <th:block th:replace="~{fragments/sharing :: links(${sent ? 'sent' : 'received'})}"></th:block>
+        </nav>
+        <section class="page-heading">
+          <h1 th:text="#{${sent ? 'sharing.sent' : 'sharing.received'}}"></h1>
+        </section>
+        <section class="file-browser sharing-card" th:aria-label="#{${sent ? 'sharing.sent' : 'sharing.received'}}">
+          <p th:if="${page.isEmpty()}" th:text="#{${sent ? 'sharing.empty_sent' : 'sharing.empty_received'}}"></p>
+          <ul class="sharing-list" th:unless="${page.isEmpty()}">
+            <th:block th:if="${sent}">
+              <li class="sharing-row" th:each="file : ${page.content}">
+                <div><strong th:text="${file.name}"></strong>
+                  <div class="sharing-detail" th:text="#{sharing.recipient_count(${file.recipientCount})}"></div>
+                </div>
+                <a class="button button-secondary" th:href="@{/files/{id}/sharing(id=${file.id})}" th:text="#{sharing.manage}"></a>
+              </li>
+            </th:block>
+            <th:block th:unless="${sent}">
+              <li class="sharing-row" th:each="file : ${page.content}">
+                <div>
+                  <strong th:text="${file.name}"></strong>
+                  <span th:replace="~{fragments/sharing :: badge(${file.permission})}"></span>
+                  <dl class="sharing-file-meta">
+                    <div><dt th:text="#{versions.role.owner}"></dt>
+                      <dd th:text="${file.ownerDisplayName ?: file.ownerEmail}"></dd></div>
+                    <div th:if="${file.currentVersionNumber != null}">
+                      <dt th:text="#{versions.current}"></dt>
+                      <dd th:text="#{versions.item.title(${file.currentVersionNumber})}"></dd></div>
+                    <div><dt th:text="#{versions.size}"></dt>
+                      <dd th:with="size=${file.sizeBytes}"
+                          th:text="${size < 1024 ? #numbers.formatInteger(size, 1, 'DEFAULT') + ' B' :
+                            (size < 1048576 ? #numbers.formatDecimal(size / 1024.0, 1, 1) + ' KB' :
+                            #numbers.formatDecimal(size / 1048576.0, 1, 1) + ' MB')}"></dd></div>
+                    <div><dt th:text="#{sharing.updated_at}"></dt>
+                      <dd><time th:replace="~{fragments/sharing :: timestamp(${file.updatedAt})}"></time></dd></div>
+                    <div><dt th:text="#{sharing.since}"></dt>
+                      <dd><time th:replace="~{fragments/sharing :: timestamp(${file.sharedAt})}"></time></dd></div>
+                  </dl>
+                </div>
+                <div class="sharing-actions">
+                  <a class="button button-secondary" th:href="@{/api/files/{id}/download(id=${file.fileId})}" th:text="#{files.download}"></a>
+                  <a class="button button-primary" th:href="@{/files/{id}/versions(id=${file.fileId})}" th:text="#{versions.title}"></a>
+                </div>
+              </li>
+            </th:block>
+          </ul>
+          <nav class="version-pagination" th:if="${page.totalPages > 1}" th:aria-label="#{versions.pagination.label}">
+            <a th:if="${page.hasPrevious()}" th:href="@{${path}(page=${page.number})}" th:text="#{versions.pagination.previous}"></a>
+            <span th:text="#{versions.pagination.status(${page.number + 1},${page.totalPages})}"></span>
+            <a th:if="${page.hasNext()}" th:href="@{${path}(page=${page.number + 2})}" th:text="#{versions.pagination.next}"></a>
+          </nav>
+        </section>
+      </div>
+    </main>
+  </div>
+</body>
+</html>

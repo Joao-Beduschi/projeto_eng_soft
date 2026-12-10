@@ -1,6 +1,7 @@
 package com.cloudstorage.service;
 
 import com.cloudstorage.dto.FileShareResponse;
+import com.cloudstorage.dto.SharedByMeFile;
 import com.cloudstorage.dto.SharedFileResponse;
 import com.cloudstorage.exception.ApiException;
 import com.cloudstorage.model.FileRecord;
@@ -15,6 +16,8 @@ import java.util.List;
 import java.util.UUID;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -85,6 +88,16 @@ public class FileSharingService {
     @Transactional(readOnly = true)
     public List<SharedFileResponse> listFilesSharedWithMe(UUID authenticatedUserId) {
         return shares.listSharedWithUser(authenticatedUserId);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SharedFileResponse> listFilesSharedWithMe(UUID userId, Pageable pageable) {
+        return shares.listSharedWithUser(userId, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public Page<SharedByMeFile> listFilesSharedByMe(UUID ownerId, Pageable pageable) {
+        return shares.listSharedByOwner(ownerId, pageable);
     }
 
     public FileShareResponse updateSharePermission(UUID fileId, UUID shareId, SharePermission permission,

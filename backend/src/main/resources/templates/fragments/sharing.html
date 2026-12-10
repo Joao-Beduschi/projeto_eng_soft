@@ -1,0 +1,20 @@
+<!doctype html>
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+  <th:block th:fragment="links(active)">
+    <a class="side-link" th:classappend="${active == 'received' ? 'is-selected' : null}"
+       th:aria-current="${active == 'received' ? 'page' : null}" th:href="@{/shared-with-me}" th:text="#{sharing.received}"></a>
+    <a class="side-link" th:classappend="${active == 'sent' ? 'is-selected' : null}"
+       th:aria-current="${active == 'sent' ? 'page' : null}" th:href="@{/shared-by-me}" th:text="#{sharing.sent}"></a>
+  </th:block>
+  <span th:fragment="badge(permission)" class="version-badge"
+        th:classappend="${permission.name() == 'EDIT' ? 'version-badge-current' : null}"
+        th:text="#{${'sharing.role.' + permission.name()}}"></span>
+  <select th:fragment="permissionSelect(selected)" name="permission" required>
+    <option value="VIEW" th:selected="${selected != 'EDIT'}" th:text="#{sharing.role.VIEW}"></option>
+    <option value="EDIT" th:selected="${selected == 'EDIT'}" th:text="#{sharing.role.EDIT}"></option>
+  </select>
+  <time th:fragment="timestamp(date)" th:datetime="${date}"
+        th:text="${#temporals.format(date, #messages.msg('format.version_datetime')) + ' UTC'}"></time>
+</body>
+</html>

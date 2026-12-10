@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="pt-BR" th:lang="${#locale.toLanguageTag()}" xmlns:th="http://www.thymeleaf.org">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title th:text="${page.fileName + ' — ' + #messages.msg('compare.title')}"></title>
+  <link rel="stylesheet" th:href="@{/assets/styles.css}">
+</head>
+<body>
+  <div class="app-shell" th:with="baseId=${submitted ? baseVersion.id : null},targetId=${submitted ? targetVersion.id : null}">
+    <aside th:replace="~{fragments/version-navigation :: versionSidebar('')}"></aside>
+    <main class="main-panel comparison-panel">
+      <header class="topbar">
+        <nav class="breadcrumbs" th:aria-label="#{workspace.location}">
+          <a class="breadcrumb-button" th:href="@{/files/{id}/versions(id=${page.fileId})}" th:text="#{compare.back}"></a>
+        </nav>
+        <th:block th:if="${submitted}">
+            <nav th:replace="~{fragments/shared :: languages(@{/files/{id}/versions/compare(id=${page.fileId},base=${baseId},target=${targetId},view=${mode},lang='pt-BR')}, @{/files/{id}/versions/compare(id=${page.fileId},base=${baseId},target=${targetId},view=${mode},lang='en')})}"></nav>
+        </th:block>
+        <th:block th:unless="${submitted}">
+            <nav th:replace="~{fragments/shared :: languages(@{/files/{id}/versions/compare(id=${page.fileId},view=${mode},lang='pt-BR')}, @{/files/{id}/versions/compare(id=${page.fileId},view=${mode},lang='en')})}"></nav>
+        </th:block>
+      </header>
+      <div class="workspace-content versions-page comparison-page">
+        <section class="page-heading">
+          <div>
+            <p class="eyebrow" th:text="#{compare.title}"></p>
+            <h1 th:text="${page.fileName}"></h1>
+          </div>
+        </section>
+        <section class="file-browser comparison-controls">
+          <form class="comparison-form" method="get" th:action="@{/files/{id}/versions/compare(id=${page.fileId})}">
+            <input type="hidden" name="view" th:value="${mode}">
+            <label class="field-label" th:each="side : ${ {'base', 'target'} }">
+              <span th:text="#{${'compare.' + side}}"></span>
+              <select th:name="${side}" required>
+                <option th:each="version : ${page.versions}" th:value="${version.id}"
+                        th:selected="${side == 'base' ? (baseVersion != null and version.id == baseVersion.id) : (targetVersion != null and version.id == targetVersion.id)}"
+                        th:text="${#messages.msg('versions.item.title', version.versionNumber)
+                          + (version.current ? ' · ' + #messages.msg('versions.current') : '')
+                          + ' · ' + (version.authorDisplayName ?: #messages.msg('versions.author.unknown'))
+                          + (version.createdAt != null ? ' · ' + #temporals.format(version.createdAt, #messages.msg('format.version_datetime')) + ' UTC' : '')}"></option>
+              </select>
+            </label>
+            <button class="button button-primary" th:disabled="${page.versions.isEmpty()}" th:text="#{compare.submit}"></button>
+          </form>
+          <p class="comparison-note" th:if="${page.versions.size() == 1}" th:text="#{compare.single}"></p>
+        </section>
+
+        <p class="version-error-banner comparison-note" th:if="${comparisonError}" role="alert" th:text="${comparisonError}"></p>
+
+        <section th:if="${submitted}" class="file-browser comparison-controls">
+          <h2 th:text="#{compare.direction(${baseVersion.versionNumber},${targetVersion.versionNumber})}"></h2>
+          <div class="comparison-metadata">
+            <div th:each="version, side : ${ {baseVersion,targetVersion} }" class="comparison-version">
+              <strong th:text="${side.first} ? #{compare.base} : #{compare.target}"></strong>
+              <span th:text="#{versions.item.title(${version.versionNumber})}"></span>
+              <span class="version-badge version-badge-current" th:if="${version.current}" th:text="#{versions.current}"></span>
+              <div th:text="${version.authorDisplayName ?: #messages.msg('versions.author.unknown')}"></div>
+              <time th:if="${version.createdAt != null}" th:datetime="${version.createdAt}"
+                    th:text="${#temporals.format(version.createdAt, #messages.msg('format.version_datetime')) + ' UTC'}"></time>
+              <a th:href="@{/files/{id}/versions/{revision}/download(id=${page.fileId},revision=${version.id})}"
+                 th:text="#{compare.download(${version.versionNumber})}"></a>
+            </div>
+          </div>
+          <div class="comparison-toolbar" th:if="${result != null}">
+            <ul class="comparison-stats">
+              <li class="diff-addition" th:text="#{compare.additions(${result.addedLines})}"></li>
+              <li class="diff-deletion" th:text="#{compare.deletions(${result.removedLines})}"></li>
+              <li th:text="#{compare.hunks(${result.hunks.size()})}"></li>
+            </ul>
+            <nav class="comparison-modes" th:aria-label="#{compare.mode}">
+              <a th:each="option : ${ {'unified', 'split'} }"
+                 th:href="@{/files/{id}/versions/compare(id=${page.fileId},base=${baseId},target=${targetId},view=${option})}"
+                 th:aria-current="${mode == option ? 'page' : null}" th:text="#{${'compare.' + option}}"></a>
+              <a th:href="@{/files/{id}/versions/compare(id=${page.fileId},base=${targetId},target=${baseId},view=${mode})}"
+                 th:text="#{compare.swap}"></a>
+            </nav>
+          </div>
+          <p th:if="${result != null and result.identical}" th:text="#{compare.identical}"></p>
+          <p th:if="${result != null and result.lineEndingChanged}" th:text="#{compare.line_endings}"></p>
+          <p th:if="${result != null and result.trailingNewlineChanged}" th:text="#{compare.trailing_newline}"></p>
+        </section>
+        <section th:if="${result != null and !result.hunks.isEmpty()}">
+          <p id="diff-scroll-hint" class="comparison-note" th:text="#{compare.context(${result.contextLines})}"></p>
+          <div class="diff-scroll file-browser" tabindex="0" role="region" th:aria-label="#{compare.title}" aria-describedby="diff-scroll-hint">
+            <table class="diff-table diff-unified" th:if="${mode == 'unified'}">
+              <thead><tr>
+                <th scope="col" th:text="#{compare.old}"></th>
+                <th scope="col" th:text="#{compare.new}"></th>
+                <th scope="col" colspan="2" th:text="#{compare.content}"></th>
+              </tr></thead>
+              <tbody th:each="hunk : ${result.hunks}">
+                <tr><th class="diff-hunk" colspan="4" scope="rowgroup" th:insert="~{::hunkRange}"></th></tr>
+                <tr th:each="line : ${hunk.lines}" th:class="${'diff-' + #strings.toLowerCase(line.type.name())}">
+                  <td class="diff-number" th:text="${line.oldLineNumber}"></td>
+                  <td class="diff-number" th:text="${line.newLineNumber}"></td>
+                  <td class="diff-marker" th:insert="~{::marker(${line})}"></td>
+                  <td class="diff-content" th:text="${line.content}"></td>
+                </tr>
+              </tbody>
+            </table>
+            <table class="diff-table diff-split" th:if="${mode == 'split'}">
+              <thead><tr>
+                <th colspan="3" scope="colgroup" th:text="#{compare.base}"></th>
+                <th colspan="3" scope="colgroup" th:text="#{compare.target}"></th>
+              </tr></thead>
+              <tbody th:each="block : ${splitHunks}" th:with="hunk=${block.hunk}">
+                <tr><th class="diff-hunk" colspan="6" scope="rowgroup" th:insert="~{::hunkRange}"></th></tr>
+                <tr th:each="row : ${block.rows}">
+                  <th:block th:replace="~{::splitSide(${row.left},${row.leftNumber()})}"></th:block>
+                  <th:block th:replace="~{::splitSide(${row.right},${row.rightNumber()})}"></th:block>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </div>
+    </main>
+  </div>
+
+  <th:block th:remove="all">
+    <span th:fragment="hunkRange" th:text="|@@ -${hunk.oldStart},${hunk.oldCount} +${hunk.newStart},${hunk.newCount} @@|"></span>
+    <span th:fragment="marker(line)" th:if="${line != null and line.type.name() != 'CONTEXT'}">
+      <span aria-hidden="true" th:text="${line.type.name() == 'ADDITION' ? '+' : '−'}"></span>
+      <span class="diff-sr-only" th:text="#{${'compare.' + #strings.toLowerCase(line.type.name())}}"></span>
+    </span>
+    <th:block th:fragment="splitSide(line,number)" th:with="style=${line == null ? 'diff-placeholder' : 'diff-' + #strings.toLowerCase(line.type.name())}">
+      <td class="diff-number" th:classappend="${style}" th:text="${number}"></td>
+      <td class="diff-marker" th:classappend="${style}" th:insert="~{::marker(${line})}"></td>
+      <td class="diff-content" th:classappend="${style}" th:text="${line?.content}"></td>
+    </th:block>
+  </th:block>
+</body>
+</html>

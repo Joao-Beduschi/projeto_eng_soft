@@ -1,6 +1,7 @@
 package com.cloudstorage.repository;
 
 import com.cloudstorage.dto.FileShareResponse;
+import com.cloudstorage.dto.SharedByMeFile;
 import com.cloudstorage.dto.SharedFileResponse;
 import com.cloudstorage.model.FileShareRecord;
 import com.cloudstorage.model.SharePermission;
@@ -8,6 +9,8 @@ import com.cloudstorage.repository.entity.FileShareEntity;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -44,7 +47,26 @@ public interface FileShareRepository extends JpaRepository<FileShareEntity, UUID
               and f.status = 'ready'
             order by s.createdAt desc, s.id
             """)
-    List<SharedFileResponse> listSharedWithUser(@Param("recipientUserId") UUID recipientUserId);
+    Page<SharedFileResponse> listSharedWithUser(@Param("recipientUserId") UUID recipientUserId, Pageable pageable);
+
+    default List<SharedFileResponse> listSharedWithUser(UUID recipientUserId) {
+        return listSharedWithUser(recipientUserId, Pageable.unpaged()).getContent();
+    }
+
+    @Query(value = """
+            select new com.cloudstorage.dto.SharedByMeFile(f.id, f.name, count(s))
+            from FileShareEntity s
+            join s.file f
+            where f.ownerId = :ownerId and f.status = 'ready'
+            group by f.id, f.name, f.updatedAt
+            order by f.updatedAt desc, f.id
+            """, countQuery = """
+            select count(distinct f.id)
+            from FileShareEntity s
+            join s.file f
+            where f.ownerId = :ownerId and f.status = 'ready'
+            """)
+    Page<SharedByMeFile> listSharedByOwner(@Param("ownerId") UUID ownerId, Pageable pageable);
 
     @Query("""
             select new com.cloudstorage.dto.FileShareResponse(

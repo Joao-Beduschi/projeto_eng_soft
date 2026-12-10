@@ -1,5 +1,6 @@
 package com.cloudstorage.service;
 
+import com.cloudstorage.dto.FileComparisonPageView;
 import com.cloudstorage.dto.FileVersionHistoryResponse;
 import com.cloudstorage.dto.FileVersionResponse;
 import com.cloudstorage.dto.VersionHistoryViewModel;
@@ -24,6 +25,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -109,6 +111,15 @@ public class FileVersionService {
                 slice.getTotalElements(),
                 totalPages,
                 items);
+    }
+
+    @Transactional(readOnly = true)
+    public FileComparisonPageView getComparisonVersions(UUID fileId, UUID userId) {
+        FileRecord file = fileAccess.requireAccess(fileId, userId, FileOperation.READ_FILE);
+        var options = versions.findPageWithAuthor(fileId, Pageable.unpaged()).stream()
+                .map(row -> VersionHistoryViewModel.VersionItem.from(row, row.id().equals(file.currentVersionId())))
+                .toList();
+        return new FileComparisonPageView(file.id(), file.name(), options);
     }
 
     public VersionDownload openDownloadByVersionId(UUID fileId, UUID versionId, UUID userId) {

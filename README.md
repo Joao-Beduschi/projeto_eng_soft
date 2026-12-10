@@ -24,6 +24,14 @@ Open the [local Mailpit inbox](http://localhost:8025/). The override explicitly 
 
 [Testing guide](docs/task-reports/TESTING_GUIDE.md) · [Docker implementation and verification](docs/task-reports/TASK_15_DOCKERIZATION_REPORT.md)
 
+## Compare file versions
+
+Open a file’s version history, choose **Compare versions**, and select a base and target revision. Unified and side-by-side views show additions, removals, and nearby unchanged text in either comparison direction. The feature works with JavaScript disabled and uses the same read permissions and text comparison limits as the API. [Comparison guide](backend/README.md#browser-version-comparison).
+
+## Share a file
+
+Use **Manage access** beside an owned file to share it with an existing account. **Shared by me** lists owned files with active grants, and **Shared with me** provides downloads and version history. VIEW grants read access and EDIT also allows revision upload and restoration. Both roles use the original file and its existing history. Revocation takes effect for future access. Copies already downloaded remain with the recipient. [Sharing routes and permissions](backend/README.md#sharing-management-in-the-browser).
+
 ## Back up and recover data
 
 Use the [backup and recovery guide](docs/BACKUP_AND_RECOVERY_GUIDE.md) to create verified database and object-storage backups, configure optional scheduling, or restore into a separate Compose project.

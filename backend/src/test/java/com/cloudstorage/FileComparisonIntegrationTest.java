@@ -223,6 +223,123 @@ class FileComparisonIntegrationTest {
         assertArrayEquals(largeText, out.toByteArray());
     }
 
+    @Test
+    void mvcComparisonRendersEscapedDirectionalDiffAndHonorsSharingWithoutWrites() throws Exception {
+        UserAccount owner = authService.register("mvc-owner@example.test", PASSWORD);
+        UserAccount viewer = authService.register("mvc-viewer@example.test", PASSWORD);
+        UserAccount editor = authService.register("mvc-editor@example.test", PASSWORD);
+        UserAccount stranger = authService.register("mvc-stranger@example.test", PASSWORD);
+        HttpClient ownerClient = loginApi(owner.email());
+        HttpClient viewClient = loginApi(viewer.email());
+        HttpClient editClient = loginApi(editor.email());
+        HttpClient strangerClient = loginApi(stranger.email());
+        String original = "context\nremoved\n";
+        String modified = "context\n  <script>alert(1)</script>\n\t<img src=x onerror=alert(1)>\n<div onclick=alert(1)>ação</div>\n";
+        FileResponse file = fileService.upload(owner.id(), null, text("draft.txt", original));
+        UUID first = fileVersionService.get(file.id(), 1, owner.id()).id();
+        String route = "/files/" + file.id() + "/versions/compare";
+        HttpResponse<String> selection = get(ownerClient, route);
+        assertEquals(200, selection.statusCode(), selection.body());
+        assertTrue(selection.body().contains("name=\"base\""));
+        assertEquals(200, get(ownerClient, comparisonUrl(route, first, first)).statusCode());
+
+        FileVersionResponse second = fileVersionService.upload(file.id(), owner.id(),
+                FileVersionService.etag(file.id(), 1), text("draft.txt", modified), null);
+        FileVersionResponse third = fileVersionService.upload(file.id(), owner.id(),
+                FileVersionService.etag(file.id(), 2), text("draft.txt", original), null);
+        FileResponse other = fileService.upload(owner.id(), null, text("other.txt", "private marker"));
+        UUID otherId = fileVersionService.get(other.id(), 1, owner.id()).id();
+        FileShareResponse grant = fileSharingService.shareFile(file.id(), viewer.email(), SharePermission.VIEW, owner.id());
+        fileSharingService.shareFile(file.id(), editor.email(), SharePermission.EDIT, owner.id());
+
+        var historyBefore = fileVersionService.list(file.id(), owner.id());
+        var keysBefore = storageService.listStoredKeys();
+        var sharesBefore = fileSharingService.listFileShares(file.id(), owner.id());
+        String path = comparisonUrl(route, first, second.id()) + "&lang=en";
+        HttpResponse<String> unified = get(ownerClient, path);
+        assertEquals(200, unified.statusCode(), unified.body());
+        assertEquals("private, no-store", unified.headers().firstValue("Cache-Control").orElseThrow());
+        assertTrue(unified.body().contains("diff-unified"));
+        assertTrue(unified.body().contains("Version 1 → Version 2"));
+        assertTrue(unified.body().contains("+3 added lines"));
+        assertTrue(unified.body().contains("−1 removed lines"));
+        assertTrue(unified.body().contains(">context</td>"));
+        assertTrue(unified.body().contains(">removed</td>"));
+        assertTrue(unified.body().contains(">4</td>"));
+        assertTrue(unified.body().contains("  &lt;script&gt;alert(1)&lt;/script&gt;"));
+        assertTrue(unified.body().contains("\t&lt;img"));
+        assertTrue(unified.body().contains("&lt;div onclick=alert(1)&gt;ação"));
+        assertFalse(unified.body().contains("<img src=x"));
+        assertFalse(unified.body().contains("<script>"));
+
+        for (HttpClient client : java.util.List.of(viewClient, editClient)) {
+            HttpResponse<String> split = get(client, path + "&view=split");
+            assertEquals(200, split.statusCode(), split.body());
+            assertTrue(split.body().contains("diff-split"));
+            assertTrue(split.body().contains("diff-placeholder"));
+            assertTrue(split.body().contains(">removed</td>"));
+            assertTrue(split.body().contains("&lt;script&gt;"));
+        }
+        HttpResponse<String> reversed = get(ownerClient, comparisonUrl(route, second.id(), first) + "&lang=en&view=split");
+        assertEquals(200, reversed.statusCode(), reversed.body());
+        assertTrue(reversed.body().contains("+1 added lines"));
+        assertTrue(reversed.body().contains("−3 removed lines"));
+        assertTrue(get(ownerClient, comparisonUrl(route, first, third.id()) + "&lang=en").body()
+                .contains("No differences found"));
+        HttpResponse<String> portuguese = get(ownerClient, comparisonUrl(route, first, second.id()) + "&lang=pt-BR&view=split");
+        assertEquals(200, portuguese.statusCode());
+        assertTrue(portuguese.body().contains("Versão base"));
+        assertTrue(portuguese.body().contains("Lado a lado"));
+
+        assertEquals(400, get(ownerClient, route + "?base=" + first).statusCode());
+        assertEquals(400, get(ownerClient, route + "?base=invalid&target=" + first).statusCode());
+        assertEquals(400, get(ownerClient, path + "&view=invalid").statusCode());
+        assertEquals(404, get(ownerClient, comparisonUrl(route, first, otherId)).statusCode());
+        HttpResponse<String> denied = get(strangerClient, path);
+        assertEquals(404, denied.statusCode());
+        assertFalse(denied.body().contains("draft.txt"));
+        assertEquals(401, get(HttpClient.newHttpClient(), route).statusCode());
+
+        assertEquals(historyBefore, fileVersionService.list(file.id(), owner.id()));
+        assertEquals(keysBefore, storageService.listStoredKeys());
+        assertEquals(sharesBefore, fileSharingService.listFileShares(file.id(), owner.id()));
+        assertEquals(owner.id(), jdbc.queryForObject("SELECT owner_id FROM files WHERE id = ?", UUID.class, file.id()));
+        for (var version : historyBefore.versions()) {
+            String download = "/files/" + file.id() + "/versions/" + version.id() + "/download";
+            var bytes = get(ownerClient, download);
+            assertEquals(200, bytes.statusCode());
+            assertEquals(version.versionNumber() == 2 ? modified : original, bytes.body());
+        }
+        fileSharingService.revokeShare(file.id(), grant.id(), owner.id());
+        assertEquals(404, get(viewClient, path).statusCode());
+        assertEquals(200, get(editClient, path).statusCode());
+    }
+
+    @Test
+    void mvcComparisonPreservesEngineErrorStatusesAndAuthorizedDownloads() throws Exception {
+        UserAccount owner = authService.register("mvc-limits@example.test", PASSWORD);
+        HttpClient client = loginApi(owner.email());
+        for (String filename : java.util.List.of("binary.pdf", "binary.txt", "oversized.txt")) {
+            byte[] content = filename.startsWith("oversized") ? new byte[65537] : new byte[] {0};
+            FileResponse file = fileService.upload(owner.id(), null,
+                    new MockMultipartFile("file", filename, "application/octet-stream", content));
+            UUID id = fileVersionService.get(file.id(), 1, owner.id()).id();
+            String route = "/files/" + file.id() + "/versions";
+            HttpResponse<String> result = get(client, comparisonUrl(route + "/compare", id, id) + "&lang=en");
+            assertEquals(filename.startsWith("oversized") ? 413 : 415, result.statusCode(), result.body());
+            assertTrue(result.body().contains("role=\"alert\""));
+            assertTrue(result.body().contains(route + "/" + id + "/download"));
+        }
+    }
+
+    private static MockMultipartFile text(String name, String content) {
+        return new MockMultipartFile("file", name, "text/plain", content.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String comparisonUrl(String route, UUID base, UUID target) {
+        return route + "?base=" + base + "&target=" + target;
+    }
+
     private HttpClient loginApi(String email) throws Exception {
         CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();
