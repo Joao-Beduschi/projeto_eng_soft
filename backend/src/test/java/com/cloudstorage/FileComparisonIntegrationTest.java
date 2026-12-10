@@ -340,6 +340,56 @@ class FileComparisonIntegrationTest {
         return route + "?base=" + base + "&target=" + target;
     }
 
+    @Test
+    void task14ComparisonDistinguishesReorderedMixedLineEndings() {
+        var owner = authService.register("task14-newlines@example.test", PASSWORD);
+        var file = fileService.upload(owner.id(), null, text("mixed.txt", "alpha\r\nbeta\ngamma\n"));
+        var base = fileVersionService.get(file.id(), 1, owner.id());
+        var target = fileVersionService.upload(file.id(), owner.id(), FileVersionService.etag(file.id(), 1),
+                text("mixed.txt", "alpha\nbeta\r\ngamma\n"), null);
+        assertFalse(base.sha256().equals(target.sha256()));
+        var diff = fileComparisonService.compareVersions(owner.id(), file.id(), base.id(), target.id());
+        assertEquals(0, diff.addedLines());
+        assertEquals(0, diff.removedLines());
+        assertFalse(diff.identical(), "Moving a CRLF terminator to a different line changes content");
+    }
+
+    @Test
+    void task14ParallelReadComparisonsKeepResultsDirectionalAndHistoryStable() throws Exception {
+        var owner = authService.register("task14-compare-owner@example.test", PASSWORD);
+        var reader = authService.register("task14-compare-reader@example.test", PASSWORD);
+        var file = fileService.upload(owner.id(), null, text("parallel.txt", "alpha\nold\nend\n"));
+        var first = fileVersionService.get(file.id(), 1, owner.id());
+        var second = fileVersionService.upload(file.id(), owner.id(), FileVersionService.etag(file.id(), 1),
+                text("parallel.txt", "alpha\nnew\nanother\nend\n"), null);
+        fileSharingService.shareFile(file.id(), reader.email(), SharePermission.VIEW, owner.id());
+        var before = storageService.listStoredKeys();
+        var history = fileVersionService.list(file.id(), owner.id());
+        try (var workers = java.util.concurrent.Executors.newFixedThreadPool(4)) {
+            for (int round = 0; round < 5; round++) {
+                var start = new java.util.concurrent.CountDownLatch(1);
+                var tasks = new java.util.ArrayList<java.util.concurrent.Future<FileComparisonResult>>();
+                for (int i = 0; i < 4; i++) {
+                    boolean forward = i % 2 == 0;
+                    tasks.add(workers.submit(() -> {
+                        start.await();
+                        return fileComparisonService.compareVersions(forward ? owner.id() : reader.id(), file.id(),
+                                forward ? first.id() : second.id(), forward ? second.id() : first.id());
+                    }));
+                }
+                start.countDown();
+                for (int i = 0; i < tasks.size(); i++) {
+                    var diff = tasks.get(i).get(10, java.util.concurrent.TimeUnit.SECONDS);
+                    assertEquals(i % 2 == 0 ? 2 : 1, diff.addedLines());
+                    assertEquals(i % 2 == 0 ? 1 : 2, diff.removedLines());
+                    assertEquals(file.id(), diff.fileId());
+                }
+            }
+        }
+        assertEquals(before, storageService.listStoredKeys());
+        assertEquals(history, fileVersionService.list(file.id(), owner.id()));
+    }
+
     private HttpClient loginApi(String email) throws Exception {
         CookieManager cookies = new CookieManager(null, CookiePolicy.ACCEPT_ALL);
         HttpClient client = HttpClient.newBuilder().cookieHandler(cookies).build();

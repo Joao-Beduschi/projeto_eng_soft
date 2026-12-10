@@ -905,6 +905,71 @@ class FileSharingIntegrationTest {
         }
     }
 
+    @Test
+    void task14CompetingUploadAndRestorePreserveHistoryAcrossFiveOrderings() throws Exception {
+        var owner = register("task14-owner@example.test");
+        var first = register("task14-editor1@example.test");
+        var second = register("task14-editor2@example.test");
+        byte[] initial = {10, 11, 12};
+        byte[] revised = {20, 21, 22};
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            for (int round = 0; round < 5; round++) {
+                var file = fileService.upload(owner.id(), null,
+                        new MockMultipartFile("file", "audit.txt", "text/plain", initial));
+                fileSharingService.shareFile(file.id(), first.email(), SharePermission.EDIT, owner.id());
+                fileSharingService.shareFile(file.id(), second.email(), SharePermission.EDIT, owner.id());
+                var before = storageService.listStoredKeys();
+                var slow = new BlockingMultipartFile(revised);
+                String etag = FileVersionService.etag(file.id(), 1);
+                var upload = worker.submit(() -> fileVersionService.upload(file.id(), first.id(), etag, slow, null));
+                try {
+                    assertTrue(slow.readStarted.await(5, TimeUnit.SECONDS));
+                    assertEquals(409, statusOf(() -> fileVersionService.restore(file.id(), 1, second.id(), etag, null)));
+                } finally {
+                    slow.releaseRead.countDown();
+                }
+                assertEquals(first.id(), upload.get(10, TimeUnit.SECONDS).uploaderUserId());
+                assertEquals(412, statusOf(() -> fileVersionService.restore(file.id(), 1, second.id(), etag, null)));
+                var history = fileVersionService.list(file.id(), owner.id());
+                assertEquals(2, history.currentVersionNumber());
+                assertEquals(2, history.versions().size());
+                assertArrayEquals(initial, downloadVersion(file.id(), 1, owner.id()));
+                assertArrayEquals(revised, downloadVersion(file.id(), 2, owner.id()));
+                assertTrue(storageService.listStoredKeys().containsAll(before));
+                assertEquals(before.size() + 1, storageService.listStoredKeys().size());
+            }
+        }
+    }
+
+    @Test
+    void task14OpposingFolderMovesCannotPersistCycleAcrossTenRaces() throws Exception {
+        var owner = register("task14-folder-owner@example.test");
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            for (int round = 0; round < 10; round++) {
+                var a = folderService.create(owner.id(), null, "Alpha");
+                var b = folderService.create(owner.id(), null, "Beta");
+                var start = new CountDownLatch(1);
+                var moveA = workers.submit(() -> {
+                    start.await();
+                    return statusOf(() -> folderService.patch(a.id(), owner.id(), false, null, true, b.id()));
+                });
+                var moveB = workers.submit(() -> {
+                    start.await();
+                    return statusOf(() -> folderService.patch(b.id(), owner.id(), false, null, true, a.id()));
+                });
+                start.countDown();
+                int aStatus = moveA.get(10, TimeUnit.SECONDS);
+                int bStatus = moveB.get(10, TimeUnit.SECONDS);
+                assertEquals(Set.of(200, 409), Set.of(aStatus, bStatus));
+                var aParent = folderService.get(a.id(), owner.id()).parentId();
+                var bParent = folderService.get(b.id(), owner.id()).parentId();
+                assertTrue(aStatus == 200 ? b.id().equals(aParent) && bParent == null
+                        : a.id().equals(bParent) && aParent == null);
+            }
+        }
+        assertTrue(storageService.listStoredKeys().isEmpty());
+    }
+
     private HttpResponse<String> getSharingPage(AuthenticatedHttpClient client, String path) throws Exception {
         return send(client.client(), request(path, "GET", null, null));
     }

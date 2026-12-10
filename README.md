@@ -7,6 +7,7 @@ Spring Boot cloud storage with a Thymeleaf web interface, PostgreSQL metadata, a
 From the repository root, copy the example environment file if you do not already have a root `.env`. Set a local database password before the first start.
 
 ```bash
+umask 077
 cp -n .env.example .env
 docker compose config --quiet
 docker compose up -d --build --wait
@@ -22,7 +23,7 @@ docker compose -f compose.yaml -f compose.mailpit.yaml up -d --build --wait
 
 Open the [local Mailpit inbox](http://localhost:8025/). The override explicitly selects local email capture. Use the same Compose file arguments for subsequent commands in that mode.
 
-[Testing guide](docs/task-reports/TESTING_GUIDE.md) · [Docker implementation and verification](docs/task-reports/TASK_15_DOCKERIZATION_REPORT.md)
+[Testing guide](docs/task-reports/TESTING_GUIDE.md) · [Final Docker verification](docs/task-reports/TASK_15_FINAL_DOCKERIZATION_VERIFICATION_REPORT.md)
 
 ## Compare file versions
 

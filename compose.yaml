@@ -39,13 +39,23 @@ services:
       SMTP_AUTH: ${SMTP_AUTH:-true}
       SMTP_STARTTLS: ${SMTP_STARTTLS:-true}
       EMAIL_CHANGE_EXPIRATION_MINUTES: ${EMAIL_CHANGE_EXPIRATION_MINUTES:-30}
+      COMPARISON_MAX_FILE_SIZE_BYTES: ${COMPARISON_MAX_FILE_SIZE_BYTES:-1048576}
+      COMPARISON_MAX_LINES: ${COMPARISON_MAX_LINES:-20000}
+      COMPARISON_MAX_LINE_LENGTH: ${COMPARISON_MAX_LINE_LENGTH:-16384}
+      COMPARISON_MAX_EDIT_DISTANCE: ${COMPARISON_MAX_EDIT_DISTANCE:-2000}
+      COMPARISON_MAX_DIFF_LINES: ${COMPARISON_MAX_DIFF_LINES:-10000}
+      COMPARISON_DEFAULT_CONTEXT_LINES: ${COMPARISON_DEFAULT_CONTEXT_LINES:-3}
+      COMPARISON_MAX_CONTEXT_LINES: ${COMPARISON_MAX_CONTEXT_LINES:-20}
+      COMPARISON_MAX_CONCURRENT: ${COMPARISON_MAX_CONCURRENT:-8}
     volumes:
       - ${HOST_STORAGE_PATH:-app_storage}:/app/storage
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-T", "4", "-O", "/dev/null", "http://127.0.0.1:8080/"]
+      test:
+        - CMD-SHELL
+        - test -w /app/storage && nc -z -w 2 postgres 5432 && wget -q -T 2 -O /dev/null http://127.0.0.1:8080/
       interval: 10s
       timeout: 5s
       start_period: 40s

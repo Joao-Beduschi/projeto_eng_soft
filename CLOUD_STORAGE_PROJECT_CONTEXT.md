@@ -119,6 +119,14 @@ The version history links to a private Spring MVC comparison page. A standard GE
 
 Owners manage registered-account grants through private Thymeleaf forms. **Shared by me** lists owned files with active grants and **Shared with me** links incoming grants to current downloads, version history and text comparisons. Editors can append and restore revisions on the original file. Stable file and account identities preserve grants across renames, moves, email changes and restoration. The feature uses the existing authorization and persistence model. Task 14 integration and security audit remains pending. [Task 13 implementation and verification report](docs/task-reports/TASK_13_SHARING_MANAGEMENT_UI_REPORT.md).
 
+## 0.20 Task 14 — Integrated application audit
+
+Audited `main` at `4edb2fa`. The existing 62 tests passed, and the final audit suite passed 65 of 66 tests. The remaining test reproduced an incorrect identical result when mixed LF/CRLF separators move between lines. The audit confirmed MVC/Thymeleaf rendering without JavaScript, scoped sharing authorization, immutable revision bytes, tested concurrency invariants, populated V4-to-V6 migration, Docker recreation and recovery into independent volumes with preserved sharing. The application verdict is conditional pass. Resolve the comparison defect and retain the regression before marking the suite green. Tasks 17–22 remain pending. [Task 14 report](docs/task-reports/TASK_14_COMPREHENSIVE_INTEGRATION_SECURITY_REPORT.md).
+
+## 0.21 Task 15 — Final container verification
+
+The existing Maven/Java 21 image, Compose services, and persistent storage layout were verified against the integrated application at `4edb2fa`. Compose now passes the existing comparison limits and checks the storage permissions, PostgreSQL TCP reachability and HTTP response before reporting application health. Task 14’s mixed-newline regression remains an application-level failure. Home-server deployment, external SMTP, and public access remain separate work. [Task 15 verification report](docs/task-reports/TASK_15_FINAL_DOCKERIZATION_VERIFICATION_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |
