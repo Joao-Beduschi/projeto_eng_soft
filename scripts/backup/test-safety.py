@@ -93,6 +93,19 @@ class BackupSafetyTest(unittest.TestCase):
         with self.assertRaisesRegex(BackupError, "Missing"):
             backup["metadata"](published)
 
+    def test_non_object_manifest_is_skipped_without_hiding_valid_backups(self):
+        valid = self.make_backup(0, 1)
+        invalid = self.make_backup(1, 2)
+        (invalid / "manifest.json").write_text("[]")
+        self.regenerate_checksums(invalid)
+
+        with self.assertRaisesRegex(BackupError, "invalid backup manifest"):
+            backup["metadata"](invalid)
+        self.assertEqual([path for _, path in backup["recovery_points"](self.root)], [valid])
+        backup["prune"](self.root, 1, 1, dry_run=False)
+        self.assertTrue(invalid.is_dir())
+        self.assertTrue(valid.is_dir())
+
     def test_retention_preview_and_minimum_preserve_usable_recovery_points(self):
         recent = self.make_backup(1, 1)
         retained = self.make_backup(31, 2)
@@ -117,6 +130,23 @@ class BackupSafetyTest(unittest.TestCase):
             with self.assertRaisesRegex(BackupError, "Insufficient"):
                 backup["ensure_space"](self.root, 1)
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_update_aborts_when_backup_creation_fails(self):
+        stack = Mock()
+        create = Mock(side_effect=BackupError("simulated capture failure"))
+        with patch("sys.argv", ["cloud-backup.py", "--project", "disposable",
+                                "--directory", str(self.root), "update"]), patch.dict(
+                backup["main"].__globals__, {
+                    "maintenance_lock": lambda: patch.dict("os.environ", {"BACKUP_SECONDARY_DIRECTORY": ""}),
+                    "Compose": Mock(return_value=stack),
+                    "storage_mount": lambda _app: self.root / "live",
+                    "check_destination": Mock(),
+                    "create": create,
+                }):
+            with self.assertRaisesRegex(BackupError, "simulated capture failure"):
+                backup["main"]()
+        create.assert_called_once_with(self.root, stack)
+        stack.call.assert_not_called()
 
     def test_interruption_during_dump_resumes_the_source_without_publication(self):
         stack = Mock()

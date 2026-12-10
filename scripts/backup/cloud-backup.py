@@ -186,7 +186,8 @@ def metadata(directory):
     if safe_read(directory, "backup-complete").read_text() != "COMPLETE\n":
         raise BackupError("Backup completion marker is invalid")
     manifest = json.loads(safe_read(directory, "manifest.json").read_text())
-    if (manifest.get("backupFormatVersion") != 1 or manifest.get("backupId") != directory.name
+    if (not isinstance(manifest, dict) or manifest.get("backupFormatVersion") != 1
+            or manifest.get("backupId") != directory.name
             or manifest.get("status") != "COMPLETE"):
         raise BackupError("Unsupported or invalid backup manifest")
     expected_time = directory.name.split("-")[0]

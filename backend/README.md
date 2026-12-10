@@ -330,7 +330,7 @@ docker compose --env-file "$migration_env" -p cloud-migration-check up -d --buil
 
 ### Backup and recovery
 
-Use the [backup and recovery guide](../docs/BACKUP_AND_RECOVERY_GUIDE.md) for coordinated maintenance backups, optional systemd scheduling, and recovery into replacement Compose resources.
+Use the [backup and recovery guide](../docs/BACKUP_AND_RECOVERY_GUIDE.md) for coordinated maintenance backups, optional systemd scheduling, and recovery into replacement Compose resources. Recovery clears outstanding account tokens and restores access grants as of the selected point. Reconcile later revocations before exposing the recovered stack. [Task 16 final verification](../docs/task-reports/TASK_16_FINAL_BACKUP_RESTORATION_VERIFICATION_REPORT.md).
 
 ### Container smoke test
 

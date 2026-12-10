@@ -127,6 +127,10 @@ Audited `main` at `4edb2fa`. The existing 62 tests passed, and the final audit s
 
 The existing Maven/Java 21 image, Compose services, and persistent storage layout were verified against the integrated application at `4edb2fa`. Compose now passes the existing comparison limits and checks the storage permissions, PostgreSQL TCP reachability and HTTP response before reporting application health. Task 14’s mixed-newline regression remains an application-level failure. Home-server deployment, external SMTP, and public access remain separate work. [Task 15 verification report](docs/task-reports/TASK_15_FINAL_DOCKERIZATION_VERIFICATION_REPORT.md).
 
+## 0.22 Task 16 — Final recovery verification
+
+The existing custom PostgreSQL dump and durable-object archive restored all five test accounts, six logical files and ten physical revisions into independent Compose volumes. Both sharing roles, authorship and historical content matched the selected point. A grant revoked before capture remained absent. A grant revoked afterward returned from the older point and requires pre-exposure reconciliation. Restore cleared account tokens and rejected source sessions, and the recovered stack produced a second verified backup. A malformed-manifest enumeration defect was corrected. The independent physical backup destination and production scheduler remain deployment work. [Final recovery report](docs/task-reports/TASK_16_FINAL_BACKUP_RESTORATION_VERIFICATION_REPORT.md).
+
 ## 1. Original artifacts and provenance
 
 | Source | What it contains | Status |

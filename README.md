@@ -35,4 +35,4 @@ Use **Manage access** beside an owned file to share it with an existing account.
 
 ## Back up and recover data
 
-Use the [backup and recovery guide](docs/BACKUP_AND_RECOVERY_GUIDE.md) to create verified database and object-storage backups, configure optional scheduling, or restore into a separate Compose project.
+Use the [backup and recovery guide](docs/BACKUP_AND_RECOVERY_GUIDE.md) to create verified database and object-storage backups, configure optional scheduling, or restore into a separate Compose project. The final recovery verification covers collaborations, historical permissions and security review before exposure. [Task 16 report](docs/task-reports/TASK_16_FINAL_BACKUP_RESTORATION_VERIFICATION_REPORT.md).
